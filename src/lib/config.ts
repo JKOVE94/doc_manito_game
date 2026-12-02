@@ -16,7 +16,7 @@ export const CAPTURE_BASE_COOLDOWN_MIN = 10;
 /** AI 질문 기본 횟수 & 모델 설정 */
 export const AI_BASE_CREDITS = 3;
 export const AI_MAX_QUESTION_LENGTH = 120;
-export const GEMINI_DEFAULT_MODEL = "gemini-2.5-flash";
+export const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash";
 
 /** 자리비움 복귀 버퍼(분) */
 export const AWAY_RETURN_BUFFER_MIN = 10;
