@@ -298,11 +298,12 @@ export function DeductionTab({
               ))}
             </select>
           )}
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <Input
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               maxLength={120}
+              className="min-w-0 flex-1"
               placeholder={
                 aiMode === "DEDUCTION"
                   ? "예: 내 마니또는 활동적인 취미를 좋아해?"
@@ -313,11 +314,14 @@ export function DeductionTab({
             />
             <Button
               type="submit"
+              iconOnly
+              aria-label="AI 질문 전송"
               loading={asking}
-              disabled={state.me.aiCredits <= 0 || (aiMode === "COMPARE" && !compareTargetId)}
-              className="shrink-0"
+              disabled={state.me.aiCredits <= 0 || !question.trim() || (aiMode === "COMPARE" && !compareTargetId)}
             >
-              질문
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="h-5 w-5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
+              </svg>
             </Button>
           </div>
           <ErrorText message={aiErr} />

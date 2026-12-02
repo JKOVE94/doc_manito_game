@@ -298,15 +298,24 @@ export function TradeTab({
               </option>
             ))}
           </select>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <Input
               value={msgText}
               onChange={(e) => setMsgText(e.target.value)}
               maxLength={300}
               placeholder="예: 내 마니또 카드랑 교환할래요?"
+              className="min-w-0 flex-1"
             />
-            <Button type="submit" loading={sendingMsg} disabled={!msgPartnerId || !msgText.trim()}>
-              전송
+            <Button
+              type="submit"
+              iconOnly
+              aria-label="메시지 전송"
+              loading={sendingMsg}
+              disabled={!msgPartnerId || !msgText.trim()}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="h-5 w-5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
+              </svg>
             </Button>
           </div>
         </form>

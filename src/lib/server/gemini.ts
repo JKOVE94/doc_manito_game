@@ -29,7 +29,8 @@ export async function generateJson<T>(opts: {
   }
   parts.push({ text: opts.user });
 
-  const url = `${env.geminiBaseUrl}/v1beta/models/${encodeURIComponent(env.geminiModel)}:generateContent`;
+  const model = env.geminiModel;
+  const url = `${env.geminiBaseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   let res: Response;
   try {
     res = await fetch(url, {
@@ -42,7 +43,6 @@ export async function generateJson<T>(opts: {
         generationConfig: {
           responseMimeType: "application/json",
           responseSchema: opts.schema,
-          thinkingConfig: { thinkingBudget: 0 },
         },
       }),
     });
@@ -52,10 +52,21 @@ export async function generateJson<T>(opts: {
   }
 
   if (!res.ok) {
-    console.error("[gemini]", res.status, (await res.text()).slice(0, 500));
+    const raw = (await res.text()).slice(0, 500);
+    console.error("[gemini]", res.status, model, raw);
+    let detail = "";
+    try {
+      const parsed = JSON.parse(raw) as { error?: { message?: string } };
+      detail = parsed.error?.message?.slice(0, 120) ?? "";
+    } catch {
+      // ignore
+    }
+    if (res.status === 429) {
+      throw new HttpError(502, "AI 요청이 많아요. 잠시 후 다시 시도해 주세요.");
+    }
     throw new HttpError(
       502,
-      res.status === 429 ? "AI 요청이 많아요. 잠시 후 다시 시도해 주세요." : "AI 응답에 실패했어요.",
+      detail ? `AI 응답 실패 (${res.status}, ${model}): ${detail}` : `AI 응답에 실패했어요. (${res.status})`,
     );
   }
 

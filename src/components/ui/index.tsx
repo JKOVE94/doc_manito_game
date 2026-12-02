@@ -14,25 +14,39 @@ const variants: Record<Variant, string> = {
   danger: "bg-danger text-white hover:brightness-105",
 };
 
+export function Spinner({ className }: { className?: string }) {
+  return (
+    <span
+      aria-label="처리 중"
+      className={cx(
+        "inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent",
+        className,
+      )}
+    />
+  );
+}
+
 export function Button({
   variant = "primary",
   loading,
+  iconOnly,
   className,
   children,
   disabled,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; loading?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; loading?: boolean; iconOnly?: boolean }) {
   return (
     <button
       {...rest}
       disabled={disabled || loading}
       className={cx(
-        "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-[15px] font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex min-h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl text-[15px] font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50",
+        iconOnly ? "h-11 w-11 px-0" : "px-4",
         variants[variant],
         className,
       )}
     >
-      {loading ? "처리 중…" : children}
+      {loading ? <Spinner /> : children}
     </button>
   );
 }
