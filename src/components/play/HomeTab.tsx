@@ -87,13 +87,19 @@ export function HomeTab({
           </SectionTitle>
           <div className="space-y-2.5">
             {state.pendingRewards.map((r) => {
-              const itemLabel =
+              const itemTitle =
                 r.tier === "WINNER"
-                  ? "👑 SR 아이템 (100%)"
+                  ? "👑 SR 아이템"
                   : r.tier === "SPECIAL"
-                    ? "✨ 고급 아이템 (R 고확률)"
-                    : "🎲 일반 아이템 (N95/R5)";
-              const hintLabel =
+                    ? "✨ 고급 아이템"
+                    : "🎲 일반 아이템";
+              const itemSub =
+                r.tier === "WINNER"
+                  ? "SR 100% 확정"
+                  : r.tier === "SPECIAL"
+                    ? "R 등급 고확률"
+                    : "N 95% · R 5%";
+              const hintTitle =
                 r.tier === "WINNER"
                   ? "🃏 힌트 2~5장"
                   : r.tier === "SPECIAL"
@@ -107,17 +113,19 @@ export function HomeTab({
                       variant="primary"
                       loading={claimingId === r.id}
                       onClick={() => handleClaim(r.id, "ITEM")}
-                      className="text-xs"
+                      className="flex-col gap-0.5 px-2 py-2 text-xs leading-tight whitespace-normal"
                     >
-                      {itemLabel}
+                      <span className="font-bold text-white">{itemTitle}</span>
+                      <span className="text-[10px] font-medium text-white/85">{itemSub}</span>
                     </Button>
                     <Button
                       variant="secondary"
                       loading={claimingId === r.id}
                       onClick={() => handleClaim(r.id, "HINT")}
-                      className="text-xs"
+                      className="flex-col gap-0.5 px-2 py-2 text-xs leading-tight whitespace-normal"
                     >
-                      {hintLabel}
+                      <span className="font-bold">{hintTitle}</span>
+                      <span className="text-[10px] font-medium text-ink-soft">150장 덱 뽑기</span>
                     </Button>
                   </div>
                 </div>

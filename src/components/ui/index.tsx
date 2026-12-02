@@ -8,7 +8,7 @@ function cx(...parts: (string | false | null | undefined)[]) {
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-brand text-brand-ink hover:brightness-105",
+  primary: "bg-brand text-white hover:brightness-105",
   secondary: "bg-surface-2 text-ink border border-line hover:brightness-95",
   ghost: "bg-transparent text-ink-soft hover:text-ink",
   danger: "bg-danger text-white hover:brightness-105",
