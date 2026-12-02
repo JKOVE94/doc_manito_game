@@ -1,314 +1,416 @@
 import "server-only";
-import { KEYWORD_SLOTS } from "@/lib/config";
-import { getHint, getInitialConsonants } from "@/lib/game/choseong";
-import { buildQuizOptions } from "@/lib/game/quiz";
-import type { Faction, JokerQuizView, Prediction } from "@/lib/types";
-import { hashPin, verifyPin } from "./auth";
-import { badRequest, conflict, HttpError, unauthorized } from "./http";
+import {
+  AGE_OPTIONS,
+  AI_BASE_CREDITS,
+  CAPTURE_BASE_COOLDOWN_MIN,
+  CAPTURE_REQUIRED_HINTS,
+  MAX_PARTICIPANTS,
+  PROFILE_QUESTIONS,
+} from "@/lib/config";
+import { hashPin, setParticipantCookie, verifyPin } from "./auth";
+import { badRequest, conflict, forbidden, unauthorized } from "./http";
 import {
   bump,
-  type ChainRow,
-  getChainByGiver,
-  getChainByReceiver,
+  getParticipant,
   getSession,
-  type HintQuiz,
-  listKeywords,
-  listMissions,
+  leaderOf,
   listParticipants,
+  notify,
+  teamMemberIds,
+  type HintCardRow,
+  type ManitoLinkRow,
   type ParticipantRow,
-  type SessionRow,
 } from "./repo";
-import { isMissionActiveFor, listAwayPeriods } from "./away";
-import { photoPrefix } from "./storage";
-import { db, must } from "./supabase";
+import { selfiePrefix } from "./storage";
+import { db, must, mustOne } from "./supabase";
 
-const MAX_PIN_ATTEMPTS = 5;
-const LOCK_MINUTES = 5;
+const PIN_RE = /^\d{4}$/;
 
-async function loadMe(participantId: string): Promise<{ session: SessionRow; me: ParticipantRow }> {
+export async function joinOrLogin(rawName: string, pin: string) {
+  const name = rawName.trim();
+  if (name.length < 1 || name.length > 20) throw badRequest("이름은 1~20자로 입력해 주세요.");
+  if (!PIN_RE.test(pin)) throw badRequest("PIN은 숫자 4자리여야 해요.");
+
   const session = await getSession();
-  const me = must(
-    await db()
-      .from("participants")
-      .select("*")
-      .eq("id", participantId)
-      .eq("session_id", session.id)
-      .maybeSingle<ParticipantRow>(),
-    "load me",
-  );
-  if (!me) throw unauthorized("세션이 초기화되었어요. 다시 입장해 주세요.");
-  return { session, me };
-}
-
-/** 나를 섬기는 비밀 마니또 체인 (giver→나). 힌트·조커·최종 추리 상태가 여기 저장됨 */
-async function requireManitoChain(session: SessionRow, me: ParticipantRow): Promise<ChainRow> {
-  if (session.status === "READY") throw conflict("아직 게임이 시작되지 않았어요.");
-  const chain = await getChainByReceiver(session.id, me.id);
-  if (!chain) throw conflict("이번 게임의 매칭에 포함되어 있지 않아요. 호스트에게 문의하세요.");
-  return chain;
-}
-
-/** 내가 섬기는 사람 체인 (나→target) */
-async function requireChain(session: SessionRow, me: ParticipantRow): Promise<ChainRow> {
-  if (session.status === "READY") throw conflict("아직 게임이 시작되지 않았어요.");
-  const chain = await getChainByGiver(session.id, me.id);
-  if (!chain) throw conflict("이번 게임의 매칭에 포함되어 있지 않아요. 호스트에게 문의하세요.");
-  return chain;
-}
-
-// ---------------------------------------------------------------- 입장
-export async function join(rawName: string, pin: string): Promise<{ participantId: string }> {
-  const name = rawName.replace(/\s+/g, " ").trim();
-  if (!/^\d{4}$/.test(pin)) throw badRequest("PIN은 숫자 4자리여야 해요.");
-  const session = await getSession();
-
   const existing = must(
-    await db()
-      .from("participants")
-      .select("*")
-      .eq("session_id", session.id)
-      .eq("name", name)
-      .maybeSingle<ParticipantRow>(),
+    await db().from("participants").select("*").eq("session_id", session.id).eq("name", name).maybeSingle(),
     "find participant",
-  );
+  ) as ParticipantRow | null;
 
   if (existing) {
-    if (existing.locked_until && new Date(existing.locked_until).getTime() > Date.now()) {
-      throw new HttpError(429, `PIN을 여러 번 틀렸어요. ${LOCK_MINUTES}분 후 다시 시도해 주세요.`);
+    if (existing.locked_until && Date.parse(existing.locked_until) > Date.now()) {
+      const remainMin = Math.ceil((Date.parse(existing.locked_until) - Date.now()) / 60_000);
+      throw unauthorized(`PIN 입력 실패가 많아 ${remainMin}분간 잠겼어요.`);
     }
-    if (!(await verifyPin(pin, existing.pin_hash))) {
-      const attempts = existing.failed_pin_attempts + 1;
-      const locked = attempts >= MAX_PIN_ATTEMPTS;
-      await db()
-        .from("participants")
-        .update({
-          failed_pin_attempts: locked ? 0 : attempts,
-          locked_until: locked ? new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() : null,
-        })
-        .eq("id", existing.id);
-      throw unauthorized(
-        locked
-          ? `PIN을 ${MAX_PIN_ATTEMPTS}번 틀려 ${LOCK_MINUTES}분간 잠겼어요.`
-          : `이미 등록된 이름이에요. PIN이 맞지 않아요. (${attempts}/${MAX_PIN_ATTEMPTS})`,
+    const ok = await verifyPin(pin, existing.pin_hash);
+    if (!ok) {
+      const fails = existing.failed_pin_attempts + 1;
+      const lockedUntil = fails >= 5 ? new Date(Date.now() + 5 * 60_000).toISOString() : null;
+      must(
+        await db()
+          .from("participants")
+          .update({ failed_pin_attempts: fails >= 5 ? 0 : fails, locked_until: lockedUntil })
+          .eq("id", existing.id),
+        "update pin fails",
+      );
+      throw unauthorized(fails >= 5 ? "PIN을 5번 틀려 5분간 잠겼어요." : `PIN이 올바르지 않아요. (${fails}/5)`);
+    }
+    if (existing.failed_pin_attempts > 0 || existing.locked_until) {
+      must(
+        await db()
+          .from("participants")
+          .update({ failed_pin_attempts: 0, locked_until: null })
+          .eq("id", existing.id),
+        "clear pin fails",
       );
     }
-    if (existing.failed_pin_attempts > 0) {
-      await db().from("participants").update({ failed_pin_attempts: 0, locked_until: null }).eq("id", existing.id);
-    }
-    return { participantId: existing.id };
+    await setParticipantCookie(existing.id);
+    return { id: existing.id, name: existing.name, isNew: false };
   }
 
   if (session.status !== "READY") {
-    throw new HttpError(403, "게임이 이미 시작되어 새로 참가할 수 없어요. 등록한 이름과 PIN을 확인해 주세요.");
+    throw forbidden("이미 게임이 시작되어 새로 입장할 수 없어요. 기존 이름+PIN으로 재입장해 주세요.");
   }
-  const { data, error } = await db()
-    .from("participants")
-    .insert({ session_id: session.id, name, pin_hash: await hashPin(pin) })
-    .select("id")
-    .single<{ id: string }>();
-  if (error) {
-    if (error.code === "23505") throw conflict("같은 이름이 방금 등록되었어요. 다시 시도해 주세요.");
-    throw new Error(`[db] insert participant: ${error.message}`);
+
+  const all = await listParticipants(session.id);
+  if (all.length >= MAX_PARTICIPANTS) {
+    throw conflict(`최대 인원(${MAX_PARTICIPANTS}명)이 가득 찼어요.`);
   }
+
+  const created = mustOne(
+    await db()
+      .from("participants")
+      .insert({
+        session_id: session.id,
+        name,
+        pin_hash: await hashPin(pin),
+        ai_credits: AI_BASE_CREDITS,
+      })
+      .select("id, name")
+      .single(),
+    "create participant",
+  ) as { id: string; name: string };
+
+  await setParticipantCookie(created.id);
   await bump(session.id);
-  return { participantId: data.id };
+  return { id: created.id, name: created.name, isNew: true };
 }
 
-// ---------------------------------------------------------------- 사전 준비
-export async function saveKeywords(participantId: string, keywords: string[]): Promise<void> {
-  const { session, me } = await loadMe(participantId);
-  if (session.status !== "READY") throw conflict("게임이 시작된 후에는 키워드를 바꿀 수 없어요.");
-  const rows = KEYWORD_SLOTS.map(({ slot }, i) => {
-    const value = (keywords[i] ?? "").trim();
-    if (value.length < 1 || value.length > 30) throw badRequest("키워드는 1~30자로 3개 모두 입력해 주세요.");
-    return { participant_id: me.id, slot_index: slot, keyword_value: value, initial_consonants: getInitialConsonants(value) };
-  });
-  must(await db().from("user_keywords").upsert(rows, { onConflict: "participant_id,slot_index" }), "save keywords");
-  // 키워드를 바꾸면 준비 상태 해제 (다시 확인 후 준비)
-  must(await db().from("participants").update({ is_ready: false }).eq("id", me.id), "unready on edit");
+export async function saveProfile(
+  participantId: string,
+  answers: Record<number, string>,
+  selfiePath?: string | null,
+) {
+  const session = await getSession();
+  if (session.status !== "READY") throw conflict("게임 시작 후에는 프로필을 수정할 수 없어요.");
+  const me = await getParticipant(participantId);
+  if (!me || me.session_id !== session.id) throw unauthorized();
+
+  const rows: Array<{ session_id: string; participant_id: string; question_index: number; answer: string }> = [];
+  for (const q of PROFILE_QUESTIONS) {
+    const val = (answers[q.index] ?? "").trim();
+    if (!val) continue;
+    if (val.length > 100) throw badRequest(`${q.label} 답변은 100자 이내로 입력해 주세요.`);
+    if (q.index === 0 && !(AGE_OPTIONS as readonly string[]).includes(val)) {
+      throw badRequest("나이대는 제공된 선택지 중에서 골라 주세요.");
+    }
+    rows.push({
+      session_id: session.id,
+      participant_id: me.id,
+      question_index: q.index,
+      answer: val,
+    });
+  }
+
+  if (rows.length > 0) {
+    must(
+      await db()
+        .from("profile_answers")
+        .upsert(rows, { onConflict: "participant_id,question_index" }),
+      "upsert profile answers",
+    );
+  }
+
+  if (selfiePath !== undefined && selfiePath !== null) {
+    const prefix = selfiePrefix(session.id, me.id);
+    if (!selfiePath.startsWith(prefix)) throw badRequest("올바르지 않은 셀카 경로예요.");
+    must(await db().from("participants").update({ selfie_path: selfiePath }).eq("id", me.id), "save selfie path");
+  }
+
   await bump(session.id);
 }
 
-/** 준비 완료/취소. 준비하려면 키워드 3개가 모두 저장되어 있어야 함 */
-export async function setReady(participantId: string, ready: boolean): Promise<void> {
-  const { session, me } = await loadMe(participantId);
+export async function setReady(participantId: string, ready: boolean) {
+  const session = await getSession();
   if (session.status !== "READY") throw conflict("이미 게임이 시작되었어요.");
+  const me = await getParticipant(participantId);
+  if (!me || me.session_id !== session.id) throw unauthorized();
+
   if (ready) {
-    const saved = await listKeywords([me.id]);
-    if (saved.length < KEYWORD_SLOTS.length) throw conflict("키워드 3개를 먼저 저장해 주세요.");
+    if (!me.selfie_path && !me.is_bot) {
+      throw badRequest("먼저 본인 셀카를 촬영해 등록해 주세요!");
+    }
+    const ans = must(
+      await db().from("profile_answers").select("question_index").eq("participant_id", me.id),
+      "check profile answers",
+    ) as { question_index: number }[];
+    if (ans.length < PROFILE_QUESTIONS.length) {
+      throw badRequest(`11개 프로필 문항을 모두 작성해 주세요. (${ans.length}/${PROFILE_QUESTIONS.length})`);
+    }
   }
+
   must(await db().from("participants").update({ is_ready: ready }).eq("id", me.id), "set ready");
   await bump(session.id);
 }
 
-export async function setLieTurn(participantId: string, lieTurn: number): Promise<void> {
-  const { session, me } = await loadMe(participantId);
-  if (session.tl_status !== "IDLE") throw conflict("거짓·진실 게임이 시작되어 순번을 바꿀 수 없어요.");
-  must(
+/**
+ * 꼬리잡기 지목(검거) 시도:
+ * - 내 팀이 보유한 내 비밀 마니또 힌트가 (3 + required_hints_delta)개 이상이어야 가능
+ * - 오답/면역 시 지수 쿨타임 (10 → 20 → 40분...) + 내 비밀 마니또에게 알림 (겨자씨 방패 시 차단)
+ * - 성공 시: 잡힌 팀의 모든 힌트 카드 + 미수령 보상 + 미사용 아이템 전량 양도, 한 팀 결성, 고리 재연결
+ */
+export async function attemptCapture(participantId: string, guessedId: string) {
+  const session = await getSession();
+  if (session.status !== "ACTIVE") throw conflict("게임 진행 중에만 꼬리잡기를 시도할 수 있어요.");
+
+  const all = await listParticipants(session.id);
+  const me = all.find((p) => p.id === participantId);
+  if (!me) throw unauthorized();
+
+  const myLeaderId = leaderOf(me);
+  const myTeamIds = teamMemberIds(all, me.id);
+  if (myTeamIds.includes(guessedId)) throw badRequest("나 자신이나 같은 팀원은 지목할 수 없어요.");
+  const guessed = all.find((p) => p.id === guessedId);
+  if (!guessed) throw badRequest("지목한 참가자를 찾을 수 없어요.");
+
+  const now = Date.now();
+  if (me.guess_cooldown_until && Date.parse(me.guess_cooldown_until) > now) {
+    const remainMin = Math.ceil((Date.parse(me.guess_cooldown_until) - now) / 60_000);
+    throw conflict(`꼬리잡기 쿨타임 중이에요. ${remainMin}분 후 다시 시도해 주세요.`);
+  }
+
+  // 내 팀(리더 기준)을 현재 섬기는 활성 비밀 마니또 찾기
+  const activeLinks = must(
+    await db().from("manito_links").select("*").eq("session_id", session.id).eq("status", "ACTIVE"),
+    "load active links",
+  ) as ManitoLinkRow[];
+
+  const recvLink = activeLinks.find((l) => l.receiver_id === myLeaderId);
+  if (!recvLink) throw conflict("현재 나를 섬기는 비밀 마니또가 없어요.");
+  const actualManito = all.find((p) => p.id === recvLink.giver_id);
+  if (!actualManito) throw conflict("비밀 마니또 정보를 찾을 수 없어요.");
+
+  // 필요 힌트 수 검사 (내 팀 전체 보유 힌트 중 actualManito에 대한 카드 수)
+  const teamCards = must(
     await db()
-      .from("truth_lie_settings")
-      .upsert(
-        { session_id: session.id, participant_id: me.id, lie_turn: lieTurn, updated_at: new Date().toISOString() },
-        { onConflict: "session_id,participant_id" },
-      ),
-    "save lie turn",
-  );
-  await bump(session.id);
-}
+      .from("hint_cards")
+      .select("*")
+      .eq("session_id", session.id)
+      .in("owner_id", myTeamIds)
+      .eq("subject_id", actualManito.id),
+    "count manito hints",
+  ) as HintCardRow[];
 
-// ---------------------------------------------------------------- 미션
-export async function submitMission(
-  participantId: string,
-  slot: number,
-  note: string,
-  photoPath: string | null,
-): Promise<void> {
-  const { session, me } = await loadMe(participantId);
-  await requireChain(session, me);
-  if (session.status !== "ACTIVE") throw conflict("지금은 미션을 제출할 수 없어요.");
-  const mission = (await listMissions(session.id)).find((m) => m.hour_slot === slot);
-  const myAway = (await listAwayPeriods(session.id, me.id)).get(me.id);
-  if (!mission || !isMissionActiveFor(mission, myAway)) throw conflict("진행 중인 미션이 아니에요. (마감됨)");
-  if (!note && !photoPath) throw badRequest("인증 사진이나 메모 중 하나는 꼭 남겨 주세요.");
-  if (photoPath && !photoPath.startsWith(photoPrefix(session.id, me.id))) throw badRequest("사진 경로가 올바르지 않아요.");
+  const required = Math.max(1, CAPTURE_REQUIRED_HINTS + me.required_hints_delta);
+  if (teamCards.length < required) {
+    throw badRequest(`나를 섬기는 마니또의 힌트가 최소 ${required}개 필요해요! (현재 ${teamCards.length}개)`);
+  }
 
-  const prev = must(
-    await db()
-      .from("mission_submissions")
-      .select("status")
-      .eq("mission_id", mission.id)
-      .eq("participant_id", me.id)
-      .maybeSingle<{ status: string }>(),
-    "load submission",
-  );
-  if (prev?.status === "APPROVED") throw conflict("이미 승인된 미션이에요.");
-  must(
-    await db().from("mission_submissions").upsert(
-      {
-        mission_id: mission.id,
-        participant_id: me.id,
-        note,
-        photo_path: photoPath,
-        status: "PENDING",
-        created_at: new Date().toISOString(),
-        reviewed_at: null,
-      },
-      { onConflict: "mission_id,participant_id" },
-    ),
-    "submit mission",
-  );
-  await bump(session.id);
-}
+  // 정답 여부 및 기름부음(면역) 체크
+  const isCorrect = guessedId === actualManito.id;
+  const isImmune = isCorrect && !!actualManito.immune_until && Date.parse(actualManito.immune_until) > now;
 
-// ---------------------------------------------------------------- 조커 찬스
-export async function jokerStart(participantId: string): Promise<JokerQuizView> {
-  const { session, me } = await loadMe(participantId);
-  const chain = await requireManitoChain(session, me);
-  if (chain.hint_used) {
-    if (chain.hint_quiz && chain.hint_solved === null) {
-      return { question: chain.hint_quiz.question, options: chain.hint_quiz.options };
+  if (!isCorrect || isImmune) {
+    const nextFail = me.fail_count + 1;
+    const cooldownMin = CAPTURE_BASE_COOLDOWN_MIN * 2 ** (nextFail - 1) + me.extra_cooldown_penalty_min;
+    const cooldownUntil = new Date(now + cooldownMin * 60_000).toISOString();
+
+    must(
+      await db()
+        .from("participants")
+        .update({
+          fail_count: nextFail,
+          guess_cooldown_until: cooldownUntil,
+          extra_cooldown_penalty_min: 0,
+          hide_fail_alert_once: false,
+        })
+        .eq("id", me.id),
+      "apply capture cooldown",
+    );
+
+    const result = isImmune ? "IMMUNE_BLOCKED" : "WRONG";
+    must(
+      await db().from("capture_logs").insert({
+        session_id: session.id,
+        catcher_id: me.id,
+        guessed_id: guessedId,
+        actual_manito_id: actualManito.id,
+        result,
+        cooldown_min: cooldownMin,
+      }),
+      "log failed capture",
+    );
+
+    if (isImmune) {
+      await notify(
+        session.id,
+        actualManito.id,
+        "IMMUNE_DEFENSE",
+        `🕊️ 기름부음 효과로 ${me.name}님의 꼬리잡기 지목을 완벽히 방어했습니다!`,
+      );
+      await bump(session.id);
+      return {
+        result: "IMMUNE_BLOCKED" as const,
+        cooldownMin,
+        message: `지목에 실패했어요! (${cooldownMin}분 쿨타임)`,
+      };
     }
-    throw conflict("조커 찬스는 한 번만 사용할 수 있어요.");
+
+    if (!me.hide_fail_alert_once) {
+      await notify(
+        session.id,
+        actualManito.id,
+        "CAPTURE_MISS_ALERT",
+        `⚠️ ${me.name}님이 당신을 추리했지만 빗나갔습니다!`,
+      );
+    }
+
+    await bump(session.id);
+    return {
+      result: "WRONG" as const,
+      cooldownMin,
+      message: `${guessed.name}님은 나를 섬기는 마니또가 아니에요! (${cooldownMin}분 쿨타임)`,
+    };
   }
 
-  const participants = await listParticipants(session.id);
-  const keywords = await listKeywords(participants.map((p) => p.id));
-  const manitoKeywords = keywords.filter((k) => k.participant_id === chain.giver_id);
-  const locked = manitoKeywords.filter((k) => k.slot_index > chain.unlocked_level);
-  if (locked.length === 0) throw conflict("힌트를 받을 수 있는 잠긴 키워드가 없어요.");
+  // ================= 꼬리잡기 성공! =================
+  const caughtLeaderId = leaderOf(actualManito);
+  const caughtTeamIds = teamMemberIds(all, caughtLeaderId);
 
-  const pick = locked[Math.floor(Math.random() * locked.length)];
-  const sameSlot = keywords.filter((k) => k.participant_id !== chain.giver_id && k.slot_index === pick.slot_index);
-  const others = keywords.filter((k) => k.participant_id !== chain.giver_id && k.slot_index !== pick.slot_index);
-  // 같은 카테고리 오답을 우선 사용, 부족하면 다른 카테고리 → 기본 오답 순
-  const pool = [...shuffled(sameSlot), ...shuffled(others)].map((k) => k.keyword_value);
-  const { options, answerIndex } = buildQuizOptions(pick.keyword_value, pool.slice(0, Math.max(3, sameSlot.length)));
-
-  const label = KEYWORD_SLOTS.find((s) => s.slot === pick.slot_index)?.label ?? "키워드";
-  const quiz: HintQuiz = { question: `🎭 비밀 마니또의 「${label}」 키워드는 무엇일까요?`, options, answerIndex };
-
-  const claimed = must(
+  // 1. 잡힌 팀의 모든 힌트 카드 → 잡은 리더에게 전량 양도 ([팀] 배지)
+  must(
     await db()
-      .from("manito_chains")
-      .update({ hint_used: true, hint_slot: pick.slot_index, hint_quiz: quiz, hint_solved: null })
-      .eq("id", chain.id)
-      .eq("hint_used", false)
-      .select("hint_quiz")
-      .maybeSingle<{ hint_quiz: HintQuiz }>(),
-    "claim joker",
+      .from("hint_cards")
+      .update({ owner_id: myLeaderId, acquired_via: "CAPTURE", is_team_badge: true, updated_at: new Date().toISOString() })
+      .eq("session_id", session.id)
+      .in("owner_id", caughtTeamIds),
+    "transfer hint cards",
   );
-  if (!claimed) return jokerStart(participantId); // 동시 요청: 먼저 저장된 퀴즈 반환
-  await bump(session.id);
-  return { question: quiz.question, options: quiz.options };
-}
 
-function shuffled<T>(arr: T[]): T[] {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
+  // 2. 잡힌 팀의 미수령 보상 선택권(가챠 티켓) 전량 양도
+  must(
+    await db()
+      .from("pending_rewards")
+      .update({ participant_id: myLeaderId })
+      .eq("session_id", session.id)
+      .in("participant_id", caughtTeamIds)
+      .is("claimed_at", null),
+    "transfer pending rewards",
+  );
+
+  // 3. 잡힌 팀의 미사용 아이템 전량 양도
+  must(
+    await db()
+      .from("player_items")
+      .update({ owner_id: myLeaderId })
+      .eq("session_id", session.id)
+      .in("owner_id", caughtTeamIds)
+      .is("used_at", null),
+    "transfer items",
+  );
+
+  // 4. 한 팀 결성 (잡힌 팀 전원 → 내 리더 산하로 합류, 조건 완화 아이템 등 리셋)
+  must(
+    await db()
+      .from("participants")
+      .update({ team_leader_id: myLeaderId })
+      .in("id", caughtTeamIds),
+    "merge team",
+  );
+
+  // 기드온의 300용사 등 1회성 완화 효과 소비(음수였던 경우 0으로 복귀)
+  if (me.required_hints_delta < 0) {
+    must(await db().from("participants").update({ required_hints_delta: 0 }).eq("id", me.id), "reset delta");
   }
-  return a;
-}
 
-export async function jokerAnswer(
-  participantId: string,
-  optionIndex: number,
-): Promise<{ correct: boolean; hint: string | null }> {
-  const { session, me } = await loadMe(participantId);
-  const chain = await requireManitoChain(session, me);
-  if (!chain.hint_used || !chain.hint_quiz) throw conflict("먼저 조커 찬스를 사용해 주세요.");
-  if (chain.hint_solved !== null) throw conflict("이미 답을 제출했어요.");
-
-  const correct = optionIndex === chain.hint_quiz.answerIndex;
-  const saved = must(
-    await db()
-      .from("manito_chains")
-      .update({ hint_solved: correct })
-      .eq("id", chain.id)
-      .is("hint_solved", null)
-      .select("id")
-      .maybeSingle(),
-    "answer joker",
-  );
-  if (!saved) throw conflict("이미 답을 제출했어요.");
-  await bump(session.id);
-
-  if (!correct) return { correct, hint: null };
-  const answer = chain.hint_quiz.options[chain.hint_quiz.answerIndex];
-  return { correct, hint: getHint(answer) };
-}
-
-// ---------------------------------------------------------------- 배팅 / 추리
-export async function placeBet(participantId: string, faction: Faction, prediction: Prediction): Promise<void> {
-  const { session, me } = await loadMe(participantId);
-  await requireChain(session, me);
-  if (session.bet_status !== "OPEN") throw conflict("배팅이 마감되었어요.");
+  // 5. 고리 재연결: actualManito → myLeaderId 는 CAPTURED, Z → caughtLeaderId 는 REASSIGNED → 새 Z → myLeaderId
   must(
     await db()
-      .from("faction_bets")
-      .upsert(
-        { session_id: session.id, participant_id: me.id, faction, prediction, updated_at: new Date().toISOString() },
-        { onConflict: "session_id,participant_id" },
-      ),
-    "place bet",
+      .from("manito_links")
+      .update({ status: "CAPTURED", updated_at: new Date().toISOString() })
+      .eq("id", recvLink.id),
+    "mark captured link",
   );
-  await bump(session.id);
-}
 
-export async function makeGuess(participantId: string, guessId: string): Promise<void> {
-  const { session, me } = await loadMe(participantId);
-  const chain = await requireManitoChain(session, me);
-  if (session.status !== "GUESSING") throw conflict("지금은 최종 추리 시간이 아니에요.");
-  if (guessId === me.id) throw badRequest("자기 자신은 고를 수 없어요.");
-  const exists = (await listParticipants(session.id)).some((p) => p.id === guessId);
-  if (!exists) throw badRequest("존재하지 않는 참가자예요.");
+  const prevLink = activeLinks.find((l) => l.receiver_id === caughtLeaderId && l.id !== recvLink.id);
+  let gameFinished = false;
+
+  if (prevLink) {
+    must(
+      await db()
+        .from("manito_links")
+        .update({ status: "REASSIGNED", updated_at: new Date().toISOString() })
+        .eq("id", prevLink.id),
+      "mark reassigned link",
+    );
+    const prevGiver = all.find((p) => p.id === prevLink.giver_id);
+    const prevGiverLeader = prevGiver ? leaderOf(prevGiver) : null;
+
+    if (!prevGiver || prevGiverLeader === myLeaderId || caughtTeamIds.includes(prevGiver.id)) {
+      gameFinished = true;
+    } else {
+      must(
+        await db().from("manito_links").insert({
+          session_id: session.id,
+          position: prevLink.position,
+          giver_id: prevLink.giver_id,
+          receiver_id: myLeaderId,
+          status: "ACTIVE",
+        }),
+        "insert relinked manito",
+      );
+      await notify(
+        session.id,
+        prevLink.giver_id,
+        "TARGET_CHANGED",
+        `🔄 기존에 섬기던 대상이 종속되어, 이제 새로운 대상을 섬기게 됩니다! 홈 화면을 확인하세요.`,
+      );
+    }
+  } else {
+    gameFinished = true;
+  }
+
   must(
-    await db()
-      .from("manito_chains")
-      .update({ final_guess_id: guessId, is_guess_correct: guessId === chain.giver_id })
-      .eq("id", chain.id),
-    "save guess",
+    await db().from("capture_logs").insert({
+      session_id: session.id,
+      catcher_id: me.id,
+      guessed_id: guessedId,
+      actual_manito_id: actualManito.id,
+      result: "SUCCESS",
+      cooldown_min: 0,
+    }),
+    "log success capture",
   );
+
+  // 전체 알림
+  const leaderName = all.find((p) => p.id === myLeaderId)?.name ?? me.name;
+  await notify(
+    session.id,
+    null,
+    "CAPTURE_SUCCESS",
+    `🎯 꼬리잡기 성공! ${me.name}님이 비밀 마니또 ${actualManito.name}님을 검거하여 [${leaderName} 팀]으로 합류시켰습니다!`,
+  );
+
+  if (gameFinished) {
+    must(await db().from("game_sessions").update({ status: "FINISHED" }).eq("id", session.id), "finish on full capture");
+    await notify(session.id, null, "GAME_FINISHED", `🏆 전원 종속 완료! [${leaderName} 팀]이 최종 우승했습니다!`);
+  }
+
   await bump(session.id);
+  return {
+    result: "SUCCESS" as const,
+    caughtName: actualManito.name,
+    gameFinished,
+    message: `🎉 정답! ${actualManito.name}님의 꼬리를 잡아 한 팀이 되었습니다! 모든 힌트와 보상이 양도됐어요.`,
+  };
 }

@@ -13,6 +13,7 @@ export class HttpError extends Error {
 
 export const badRequest = (msg: string) => new HttpError(400, msg);
 export const unauthorized = (msg = "로그인이 필요합니다.") => new HttpError(401, msg);
+export const forbidden = (msg = "권한이 없어요.") => new HttpError(403, msg);
 export const conflict = (msg: string, extra?: Record<string, unknown>) => new HttpError(409, msg, extra);
 
 /** Route Handler 공통 래퍼: HttpError → JSON 에러, 그 외 → 500 */

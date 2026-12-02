@@ -1,9 +1,12 @@
-import { askAI } from "@/lib/server/ask";
 import { requireParticipantId } from "@/lib/server/auth";
-import { handle, readJson, str } from "@/lib/server/http";
+import { askAi } from "@/lib/server/ask";
+import { handle, oneOf, readJson, str } from "@/lib/server/http";
 
 export const POST = handle(async (req: Request) => {
-  const id = await requireParticipantId();
+  const participantId = await requireParticipantId();
   const body = await readJson(req);
-  return askAI(id, str(body, "question", { max: 200 }));
+  const mode = oneOf(body, "mode", ["DEDUCTION", "COMPARE", "DEFENSE"] as const);
+  const question = str(body, "question", { min: 1, max: 120 });
+  const compareTargetId = typeof body.compareTargetId === "string" ? body.compareTargetId : null;
+  return askAi(participantId, mode, question, compareTargetId);
 });

@@ -1,333 +1,287 @@
 import "server-only";
-import { HIDDEN_QUESTS, MIN_PARTICIPANTS } from "@/lib/config";
-import { generateAliases } from "@/lib/game/alias";
-import { buildSingleCycle } from "@/lib/game/cycle";
-import type { Faction, SubmissionStatus } from "@/lib/types";
-import { badRequest, conflict } from "./http";
-import { firstQuizAt } from "./quiz";
 import {
-  bump,
-  clampLevel,
-  hintPoints,
-  getSession,
-  listChains,
-  firstMissionAt,
-  listMissions,
-  listParticipants,
-  nextMissionAt,
-  openNextUnopenedMission,
-  revealAtFromNow,
-  recomputeUnlock,
-  type SessionRow,
-  thresholdLevel,
-} from "./repo";
+  AI_BASE_CREDITS,
+  BOT_ANSWER_POOLS,
+  HINT_QUESTION_INDICES,
+  MAX_PARTICIPANTS,
+  MIN_PARTICIPANTS,
+  PROFILE_QUESTIONS,
+} from "@/lib/config";
+import { buildSingleCycle } from "@/lib/game/cycle";
+import { firstQuizAt } from "./away";
+import { hashPin } from "./auth";
+import { badRequest, conflict } from "./http";
+import { nextPhotoMissionAt } from "./missions";
+import { bump, getSession, grantReward, listParticipants, notify, randInt, type ParticipantRow } from "./repo";
+import { deleteSessionPhotos } from "./storage";
 import { db, must } from "./supabase";
 
-const nowIso = () => new Date().toISOString();
-
-async function updateSession(session: SessionRow, patch: Partial<SessionRow>) {
-  must(await db().from("game_sessions").update(patch).eq("id", session.id), "update session");
-  await bump(session.id);
-}
-
-// ---------------------------------------------------------------- 세션 단계
-/** 참가자 ≥ 4 확인 → 단일 순환 셔플 → ACTIVE */
-export async function startGame(force: boolean): Promise<void> {
+/** 게임 시작: READY → ACTIVE 원자적 선점, 순환 고리 + 유한 150장 덱 생성 */
+export async function startGame(force = false) {
   const session = await getSession();
   if (session.status !== "READY") throw conflict("이미 게임이 시작되었어요.");
-  const participants = await listParticipants(session.id);
-  if (participants.length < MIN_PARTICIPANTS) {
-    throw conflict(`최소 ${MIN_PARTICIPANTS}명 이상이어야 시작할 수 있어요. (현재 ${participants.length}명)`);
+
+  const all = await listParticipants(session.id);
+  if (all.length < MIN_PARTICIPANTS) {
+    throw badRequest(`최소 ${MIN_PARTICIPANTS}명 이상이 입장해야 시작할 수 있어요. (현재 ${all.length}명)`);
   }
-  if (!force) {
-    const notReady = participants.filter((p) => !p.is_ready).map((p) => p.name);
-    if (notReady.length) {
-      throw conflict(`아직 준비를 누르지 않은 참가자가 있어요: ${notReady.join(", ")}`, { missing: notReady });
-    }
+  if (all.length > MAX_PARTICIPANTS) {
+    throw badRequest(`최대 ${MAX_PARTICIPANTS}명까지만 참여할 수 있어요.`);
   }
 
-  // 원자적 선점: READY → ACTIVE (중복 클릭/동시 요청 방지)
-  const claimed = must(
-    await db()
-      .from("game_sessions")
-      .update({ status: "ACTIVE", started_at: nowIso(), next_mission_at: firstMissionAt() })
-      .eq("id", session.id)
-      .eq("status", "READY")
-      .select("id")
-      .maybeSingle(),
-    "claim start",
-  );
-  if (!claimed) throw conflict("이미 게임이 시작되었어요.");
+  const notReady = all.filter((p) => !p.is_ready);
+  if (notReady.length > 0 && !force) {
+    throw conflict(`아직 준비하지 않은 참가자: ${notReady.map((p) => p.name).join(", ")}`);
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data: claimed, error } = await db()
+    .from("game_sessions")
+    .update({ status: "ACTIVE", started_at: nowIso, active_game: "NONE", is_break_time: false })
+    .eq("id", session.id)
+    .eq("status", "READY")
+    .select("id");
+  if (error || !claimed || claimed.length === 0) throw conflict("이미 다른 요청이 게임을 시작했어요.");
 
   try {
-    const links = buildSingleCycle(participants.map((p) => p.id));
-    const aliases = generateAliases(participants.length);
-    await Promise.all(
-      participants.map((p, i) =>
-        db()
-          .from("participants")
-          .update({ alias: aliases[i], next_quiz_at: firstQuizAt() })
-          .eq("id", p.id)
-          .then((r) => must(r, "set alias")),
-      ),
-    );
-    must(await db().from("manito_chains").delete().eq("session_id", session.id), "clear chains");
+    // 1. 단일 순환 매칭 고리 생성
+    const pairs = buildSingleCycle(all.map((p) => p.id));
     must(
-      await db()
-        .from("manito_chains")
-        .insert(
-          links.map((l) => ({
-            session_id: session.id,
-            position: l.position,
-            giver_id: l.giver,
-            receiver_id: l.receiver,
-            hidden_quest: HIDDEN_QUESTS[Math.floor(Math.random() * HIDDEN_QUESTS.length)],
-          })),
-        ),
-      "insert chains",
+      await db().from("manito_links").insert(
+        pairs.map((p, idx) => ({
+          session_id: session.id,
+          position: idx + 1,
+          giver_id: p.giver,
+          receiver_id: p.receiver,
+          status: "ACTIVE",
+        })),
+      ),
+      "insert manito links",
     );
-    await listMissions(session.id); // 미션 8슬롯 보장
+
+    // 2. 유한 덱 힌트 카드 생성 (참가자 수 × 10문항 = 최대 150장, owner_id = NULL)
+    const deckRows = all.flatMap((p) =>
+      HINT_QUESTION_INDICES.map((qIdx) => ({
+        session_id: session.id,
+        subject_id: p.id,
+        question_index: qIdx,
+        owner_id: null,
+        acquired_via: "DECK",
+        is_team_badge: false,
+      })),
+    );
+    must(
+      await db().from("hint_cards").upsert(deckRows, { onConflict: "session_id,subject_id,question_index" }),
+      "seed finite deck",
+    );
+
+    // 3. 참가자별 초기 미션/퀴즈 스케줄 + 기본 AI 질문권 초기화
+    for (const p of all) {
+      must(
+        await db()
+          .from("participants")
+          .update({
+            ai_credits: AI_BASE_CREDITS,
+            next_quiz_at: firstQuizAt(),
+            next_photo_mission_at: nextPhotoMissionAt(false),
+          })
+          .eq("id", p.id),
+        "init participant schedule",
+      );
+    }
+
+    await notify(
+      session.id,
+      null,
+      "GAME_STARTED",
+      `🎉 마니또 × 꼬리잡기가 시작되었습니다! 총 ${deckRows.length}장의 유일 힌트 카드가 덱에 채워졌어요.`,
+    );
+    await bump(session.id);
   } catch (e) {
+    // 롤백
     await db().from("game_sessions").update({ status: "READY", started_at: null }).eq("id", session.id);
     throw e;
   }
+}
+
+export async function finishGame() {
+  const session = await getSession();
+  if (session.status !== "ACTIVE") throw conflict("진행 중인 게임만 종료할 수 있어요.");
+  must(
+    await db().from("game_sessions").update({ status: "FINISHED", active_game: "NONE" }).eq("id", session.id),
+    "finish game",
+  );
+  await notify(session.id, null, "GAME_FINISHED", "🏁 게임이 종료되었습니다! 최종 팀과 포토 앨범을 확인해 보세요!");
   await bump(session.id);
 }
 
-export async function setPhase(action: "guessing" | "finish" | "back-to-active"): Promise<void> {
+/** 리셋 (Storage 사진 정리 포함 — P0-2 해결) */
+export async function resetGame(keepParticipants: boolean) {
   const session = await getSession();
-  const allowed: Record<typeof action, SessionRow["status"][]> = {
-    guessing: ["ACTIVE", "FINISHED"],
-    finish: ["GUESSING", "ACTIVE"],
-    "back-to-active": ["GUESSING", "FINISHED"],
-  };
-  if (!allowed[action].includes(session.status)) throw conflict("현재 상태에서는 할 수 없는 작업이에요.");
-  const status = action === "guessing" ? "GUESSING" : action === "finish" ? "FINISHED" : "ACTIVE";
-  await updateSession(session, { status });
-}
+  const all = await listParticipants(session.id);
+  const photoRows = must(
+    await db().from("photo_missions").select("photo_path").eq("session_id", session.id),
+    "load photo paths for reset",
+  ) as { photo_path: string | null }[];
 
-/** 리허설 후 초기화. keepParticipants=true 면 참가자·키워드는 유지 */
-export async function resetGame(keepParticipants: boolean): Promise<void> {
-  const session = await getSession();
-  const sid = session.id;
-  // 테스트 봇은 옵션과 무관하게 항상 삭제 (실제 파티에 섞이지 않도록)
-  must(await db().from("participants").delete().eq("session_id", sid).eq("is_bot", true), "reset bots");
-  if (keepParticipants) {
-    must(await db().from("manito_chains").delete().eq("session_id", sid), "reset chains");
-    must(await db().from("truth_lie_settings").delete().eq("session_id", sid), "reset truth-lie");
-    must(await db().from("faction_bets").delete().eq("session_id", sid), "reset bets");
-    must(await db().from("participants").update({ alias: null, is_ready: false }).eq("session_id", sid), "reset aliases");
+  const pathsToDelete: (string | null)[] = photoRows.map((r) => r.photo_path);
+  if (!keepParticipants) {
+    for (const p of all) pathsToDelete.push(p.selfie_path);
   } else {
-    must(await db().from("participants").delete().eq("session_id", sid), "reset participants");
+    for (const p of all.filter((x) => x.is_bot)) pathsToDelete.push(p.selfie_path);
   }
-  // 퀴즈·AI 질문 삭제 + 퀴즈 예약 초기화 (TMI 데이터는 유지). 우편함은 체인 삭제 시 cascade
-  must(await db().from("tmi_quizzes").delete().eq("session_id", sid), "reset quizzes");
-  must(await db().from("ai_questions").delete().eq("session_id", sid), "reset ai questions");
-  must(await db().from("mails").delete().eq("session_id", sid), "reset mails");
-  must(await db().from("away_periods").delete().eq("session_id", sid), "reset away");
+  await deleteSessionPhotos(session.id, pathsToDelete);
+
+  // 세션 하위 게임 데이터 삭제
+  const tables = [
+    "dm_rounds",
+    "js_games",
+    "trade_offers",
+    "direct_messages",
+    "notifications",
+    "general_quizzes",
+    "photo_missions",
+    "ai_questions",
+    "away_periods",
+    "player_items",
+    "pending_rewards",
+    "hint_cards",
+    "capture_logs",
+    "manito_links",
+  ] as const;
+  for (const t of tables) {
+    must(await db().from(t).delete().eq("session_id", session.id), `reset ${t}`);
+  }
+
   if (keepParticipants) {
-    must(await db().from("participants").update({ next_quiz_at: null }).eq("session_id", sid), "reset quiz schedule");
-  }
-  // 미션 제출물 삭제 + 오픈 상태 초기화 (제목/설명은 유지)
-  const missions = await listMissions(sid);
-  if (missions.length) {
+    // 봇은 항상 삭제
+    must(await db().from("participants").delete().eq("session_id", session.id).eq("is_bot", true), "delete bots");
     must(
       await db()
-        .from("mission_submissions")
-        .delete()
-        .in(
-          "mission_id",
-          missions.map((m) => m.id),
-        ),
-      "reset submissions",
+        .from("participants")
+        .update({
+          is_ready: false,
+          team_leader_id: null,
+          ai_credits: AI_BASE_CREDITS,
+          fail_count: 0,
+          guess_cooldown_until: null,
+          immune_until: null,
+          cloaked_until: null,
+          required_hints_delta: 0,
+          radar_detect_until: null,
+          hide_fail_alert_once: false,
+          mission_boost_until: null,
+          extra_cooldown_penalty_min: 0,
+          next_quiz_at: null,
+          next_photo_mission_at: null,
+        })
+        .eq("session_id", session.id),
+      "reset participants",
     );
+  } else {
+    must(await db().from("participants").delete().eq("session_id", session.id), "delete all participants");
   }
-  must(
-    await db().from("hourly_missions").update({ opened_at: null, deadline_time: null }).eq("session_id", sid),
-    "reset missions",
-  );
-  await updateSession(session, {
-    status: "READY",
-    started_at: null,
-    next_mission_at: null,
-    tl_status: "IDLE",
-    tl_ends_at: null,
-    tl_remaining_sec: null,
-    tl_revealed: false,
-    tl_reveal_at: null,
-    bet_status: "OPEN",
-    winning_faction: null,
-  });
-}
 
-export async function removeParticipant(participantId: string): Promise<void> {
-  const session = await getSession();
-  if (session.status !== "READY") throw conflict("게임 시작 후에는 참가자를 삭제할 수 없어요. (매칭 고리가 끊어짐)");
-  must(await db().from("participants").delete().eq("id", participantId).eq("session_id", session.id), "remove");
-  await bump(session.id);
-}
-
-// ---------------------------------------------------------------- 거짓·진실 타이머
-export type TimerAction = "start" | "pause" | "resume" | "end" | "reset" | "reveal" | "hide";
-
-export async function controlTimer(action: TimerAction, durationSec?: number): Promise<void> {
-  const s = await getSession();
-  const now = Date.now();
-  switch (action) {
-    case "start": {
-      const dur = durationSec ?? s.tl_duration_sec;
-      return updateSession(s, {
-        tl_status: "RUNNING",
-        tl_duration_sec: dur,
-        tl_ends_at: new Date(now + dur * 1000).toISOString(),
-        tl_remaining_sec: dur,
-        tl_revealed: false,
-        tl_reveal_at: null,
-      });
-    }
-    case "pause": {
-      if (s.tl_status !== "RUNNING" || !s.tl_ends_at) throw conflict("진행 중인 타이머가 없어요.");
-      const remaining = Math.max(0, Math.ceil((new Date(s.tl_ends_at).getTime() - now) / 1000));
-      return updateSession(s, { tl_status: "PAUSED", tl_ends_at: null, tl_remaining_sec: remaining });
-    }
-    case "resume": {
-      if (s.tl_status !== "PAUSED") throw conflict("일시정지된 타이머가 없어요.");
-      const remaining = s.tl_remaining_sec ?? s.tl_duration_sec;
-      return updateSession(s, { tl_status: "RUNNING", tl_ends_at: new Date(now + remaining * 1000).toISOString() });
-    }
-    case "end":
-      // 종료 → 순번은 5분 뒤 자동 공개 (즉시 공개는 '전원 거짓말 순번 공개' 버튼)
-      return updateSession(s, {
-        tl_status: "ENDED",
-        tl_ends_at: null,
-        tl_remaining_sec: 0,
-        tl_revealed: false,
-        tl_reveal_at: revealAtFromNow(),
-      });
-    case "reset":
-      return updateSession(s, {
-        tl_status: "IDLE",
-        tl_ends_at: null,
-        tl_remaining_sec: s.tl_duration_sec,
-        tl_revealed: false,
-        tl_reveal_at: null,
-      });
-    case "reveal":
-      return updateSession(s, { tl_revealed: true, tl_reveal_at: null });
-    case "hide":
-      return updateSession(s, { tl_revealed: false, tl_reveal_at: null });
-  }
-}
-
-// ---------------------------------------------------------------- 미션
-export async function saveMission(slot: number, title: string, description: string): Promise<void> {
-  const session = await getSession();
-  await listMissions(session.id);
   must(
     await db()
-      .from("hourly_missions")
-      .update({ title, description })
-      .eq("session_id", session.id)
-      .eq("hour_slot", slot),
-    "save mission",
-  );
-  await bump(session.id);
-}
-
-export async function openMission(slot: number, durationMin: number): Promise<void> {
-  const session = await getSession();
-  await listMissions(session.id);
-  const now = Date.now();
-  must(
-    await db()
-      .from("hourly_missions")
+      .from("game_sessions")
       .update({
-        opened_at: new Date(now).toISOString(),
-        deadline_time: new Date(now + durationMin * 60_000).toISOString(),
+        status: "READY",
+        active_game: "NONE",
+        is_break_time: false,
+        started_at: null,
+        next_mission_at: null,
       })
-      .eq("session_id", session.id)
-      .eq("hour_slot", slot),
-    "open mission",
+      .eq("id", session.id),
+    "reset session",
   );
   await bump(session.id);
 }
 
-/** 미션 자동 오픈 켜기/끄기. 켤 때 진행 중이면 다음 오픈을 지금부터 간격 후로 예약 */
-export async function setMissionAuto(enabled: boolean): Promise<void> {
-  const session = await getSession();
-  const unopened = (await listMissions(session.id)).some((m) => !m.opened_at);
-  await updateSession(session, {
-    mission_auto: enabled,
-    next_mission_at: enabled && session.status === "ACTIVE" && unopened ? nextMissionAt() : null,
-  });
-}
-
-/** 다음 미오픈 미션을 지금 바로 오픈하고, 자동 오픈이면 다음 예약을 다시 잡음 */
-export async function openNextMissionNow(): Promise<void> {
-  const session = await getSession();
-  if (session.status !== "ACTIVE") throw conflict("게임 진행 중에만 미션을 열 수 있어요.");
-  const { opened, remaining } = await openNextUnopenedMission(session.id);
-  if (opened === null) throw conflict("열 수 있는 미션이 남아 있지 않아요.");
-  await updateSession(session, { next_mission_at: session.mission_auto && remaining > 0 ? nextMissionAt() : null });
-}
-
-export async function closeMission(slot: number): Promise<void> {
+/** 특정 참가자에게 진행자 권한(is_host) 부여/해제 */
+export async function setHostRole(participantId: string, isHost: boolean) {
   const session = await getSession();
   must(
     await db()
-      .from("hourly_missions")
-      .update({ deadline_time: nowIso() })
-      .eq("session_id", session.id)
-      .eq("hour_slot", slot)
-      .not("opened_at", "is", null),
-    "close mission",
+      .from("participants")
+      .update({ is_host: isHost })
+      .eq("id", participantId)
+      .eq("session_id", session.id),
+    "set host role",
   );
   await bump(session.id);
 }
 
-export async function reviewSubmission(submissionId: string, decision: SubmissionStatus): Promise<void> {
+/** 사진 미션 AI 오판 이의제기 수동 검토 */
+export async function reviewAppeal(missionId: string, approve: boolean) {
   const session = await getSession();
-  const sub = must(
-    await db()
-      .from("mission_submissions")
-      .update({ status: decision, reviewed_at: decision === "PENDING" ? null : nowIso() })
-      .eq("id", submissionId)
-      .select("participant_id")
-      .maybeSingle<{ participant_id: string }>(),
-    "review submission",
-  );
-  if (!sub) throw badRequest("제출 기록을 찾을 수 없어요.");
-  await recomputeUnlock(session.id, sub.participant_id);
-  await bump(session.id);
-}
+  const row = must(
+    await db().from("photo_missions").select("*").eq("id", missionId).eq("session_id", session.id).maybeSingle(),
+    "load appeal",
+  ) as { id: string; participant_id: string; status: string } | null;
+  if (!row || row.status !== "APPEALED") throw conflict("이의제기 대기 중인 미션이 아니에요.");
 
-/** 힌트 단계 수동 보정 (receiver 가 비밀 마니또에 대해 아는 단계): bonus = 목표 - 포인트 기반 단계 */
-export async function setUnlockLevel(chainId: string, level: number): Promise<void> {
-  const session = await getSession();
-  const chain = (await listChains(session.id)).find((c) => c.id === chainId);
-  if (!chain) throw badRequest("매칭을 찾을 수 없어요.");
-  const { total } = await hintPoints(session.id, chain.receiver_id);
-  const target = clampLevel(level);
   must(
     await db()
-      .from("manito_chains")
-      .update({ unlocked_level: target, unlock_bonus: target - thresholdLevel(total) })
-      .eq("id", chain.id),
-    "set unlock level",
+      .from("photo_missions")
+      .update({
+        status: approve ? "PASSED" : "REJECTED",
+        ai_comment: approve ? "관리자 확인으로 통과되었어요!" : "관리자 검토 결과 조건에 맞지 않아 반려되었어요.",
+      })
+      .eq("id", row.id),
+    "review appeal",
   );
-  await bump(session.id);
-}
 
-// ---------------------------------------------------------------- 배팅
-export async function controlBet(action: "open" | "lock" | "result", winningFaction?: Faction): Promise<void> {
-  const session = await getSession();
-  if (action === "result") {
-    if (!winningFaction) throw badRequest("승리 진영을 선택해 주세요.");
-    return updateSession(session, { bet_status: "RESULT", winning_faction: winningFaction });
+  if (approve) {
+    await grantReward(session.id, row.participant_id, "SPECIAL", "사진 미션 이의제기 승인");
   }
-  return updateSession(session, {
-    bet_status: action === "open" ? "OPEN" : "LOCKED",
-    winning_faction: action === "open" ? null : session.winning_faction,
-  });
+  await bump(session.id);
 }
 
+/** 테스트 모드: 최대 15명까지 봇 생성 (11문항 자동 채움 + 준비 완료) */
+export async function createBots(count: number) {
+  const session = await getSession();
+  if (session.status !== "READY") throw conflict("봇은 게임 시작 전(READY)에만 추가할 수 있어요.");
+  const all = await listParticipants(session.id);
+  const avail = Math.max(0, MAX_PARTICIPANTS - all.length);
+  const toAdd = Math.min(count, avail);
+  if (toAdd <= 0) throw conflict(`이미 최대 인원(${MAX_PARTICIPANTS}명)이에요.`);
+
+  const existingNames = new Set(all.map((p) => p.name));
+  const pinHash = await hashPin("0000");
+  let seq = 1;
+  for (let i = 0; i < toAdd; i++) {
+    while (existingNames.has(`🤖봇${seq}`)) seq++;
+    const botName = `🤖봇${seq++}`;
+    existingNames.add(botName);
+
+    const bot = must(
+      await db()
+        .from("participants")
+        .insert({
+          session_id: session.id,
+          name: botName,
+          pin_hash: pinHash,
+          is_bot: true,
+          is_ready: true,
+          ai_credits: AI_BASE_CREDITS,
+        })
+        .select("*")
+        .single(),
+      "create bot",
+    ) as ParticipantRow;
+
+    const answers = PROFILE_QUESTIONS.map((q) => {
+      const pool = BOT_ANSWER_POOLS[q.index] ?? ["테스트"];
+      return {
+        session_id: session.id,
+        participant_id: bot.id,
+        question_index: q.index,
+        answer: pool[randInt(0, pool.length - 1)]!,
+      };
+    });
+    must(await db().from("profile_answers").insert(answers), "seed bot profile");
+  }
+
+  await bump(session.id);
+}

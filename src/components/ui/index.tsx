@@ -84,9 +84,10 @@ export function Badge({ tone = "neutral", children }: { tone?: Tone; children: R
   );
 }
 
-export function ErrorText({ children }: { children?: ReactNode }) {
-  if (!children) return null;
-  return <p className="text-sm font-medium text-danger">{children}</p>;
+export function ErrorText({ children, message }: { children?: ReactNode; message?: string | null }) {
+  const content = children ?? message;
+  if (!content) return null;
+  return <p className="text-sm font-medium text-danger">{content}</p>;
 }
 
 /** 초 → "mm:ss" */

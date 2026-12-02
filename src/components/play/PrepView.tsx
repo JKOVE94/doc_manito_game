@@ -1,155 +1,207 @@
 "use client";
 
 import { useState } from "react";
-import { Badge, Button, Card, ErrorText, Input, SectionTitle } from "@/components/ui";
+import { AGE_OPTIONS, PROFILE_QUESTIONS } from "@/lib/config";
 import { api, ApiRequestError } from "@/lib/client/api";
+import { uploadSelfiePhoto } from "@/lib/client/upload";
 import type { ParticipantState } from "@/lib/types";
+import { Badge, Button, Card, ErrorText, Input, SectionTitle } from "@/components/ui";
 
-interface PrepViewProps {
+export function PrepView({
+  state,
+  refresh,
+}: {
   state: ParticipantState;
   refresh: () => Promise<void>;
-}
-
-const MIN_PARTICIPANTS = 4;
-
-/** 게임 시작 전: 나에 대한 키워드 3개 입력 → [준비 완료]. 호스트가 전원 준비를 확인하고 시작해요. */
-export function PrepView({ state, refresh }: PrepViewProps) {
-  const { participantCount, readyCount } = state.session;
-  const isReady = state.me.isReady;
-
-  const savedValues = [1, 2, 3].map((slot) => state.me.keywords.find((k) => k.slot === slot)?.value ?? "");
-  const [values, setValues] = useState<string[]>(savedValues);
+}) {
+  const [answers, setAnswers] = useState<Record<number, string>>(() => ({ ...state.me.profileAnswers }));
+  const [selfiePreview, setSelfiePreview] = useState<string | null>(state.me.selfieUrl);
+  const [uploadingSelfie, setUploadingSelfie] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [toggling, setToggling] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [readyLoading, setReadyLoading] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
-  const trimmed = values.map((v) => v.trim());
-  const allFilled = trimmed.every((v) => v.length >= 1 && v.length <= 30);
-  const dirty = trimmed.some((v, i) => v !== savedValues[i]);
-  const labelFor = (slot: number) => state.keywordSlots.find((s) => s.slot === slot)?.label ?? `키워드 #${slot}`;
+  const filledCount = PROFILE_QUESTIONS.filter((q) => (answers[q.index] ?? "").trim().length > 0).length;
+  const hasSelfie = Boolean(selfiePreview || state.me.selfieUrl);
+  const canReady = hasSelfie && filledCount === PROFILE_QUESTIONS.length;
 
-  const fail = (e: unknown, fallback: string) => setError(e instanceof ApiRequestError ? e.message : fallback);
-
-  /** 변경된 키워드가 있으면 먼저 저장한 뒤 준비 완료 */
-  const handleReady = async () => {
-    setError(null);
-    if (!allFilled) return setError("키워드 3개를 모두 입력해 주세요. (각 30자 이하)");
-    setToggling(true);
+  const handleSelfieChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingSelfie(true);
+    setErr(null);
+    setMsg(null);
     try {
-      if (dirty || state.me.keywords.length < 3) {
-        setSaving(true);
-        await api("/api/me/keywords", { keywords: trimmed });
-        setSaving(false);
-      }
-      await api("/api/me/ready", { ready: true });
+      const path = await uploadSelfiePhoto(file);
+      await api("/api/me/profile", { answers, selfiePath: path });
+      setSelfiePreview(URL.createObjectURL(file));
+      setMsg("셀카가 등록되었어요!");
       await refresh();
-    } catch (e) {
-      fail(e, "준비 처리에 실패했어요.");
+    } catch (error) {
+      setErr(error instanceof ApiRequestError || error instanceof Error ? error.message : "셀카 업로드 실패");
     } finally {
-      setSaving(false);
-      setToggling(false);
+      setUploadingSelfie(false);
     }
   };
 
-  const handleCancelReady = async () => {
-    setError(null);
-    setToggling(true);
+  const handleSave = async () => {
+    setSaving(true);
+    setErr(null);
+    setMsg(null);
     try {
-      await api("/api/me/ready", { ready: false });
+      await api("/api/me/profile", { answers });
+      setMsg("프로필 11문항이 저장되었어요!");
       await refresh();
-    } catch (e) {
-      fail(e, "준비 취소에 실패했어요.");
+    } catch (error) {
+      setErr(error instanceof ApiRequestError ? error.message : "저장에 실패했어요.");
     } finally {
-      setToggling(false);
+      setSaving(false);
+    }
+  };
+
+  const handleToggleReady = async () => {
+    setReadyLoading(true);
+    setErr(null);
+    try {
+      if (!state.me.isReady) {
+        await api("/api/me/profile", { answers });
+      }
+      await api("/api/me/ready", { ready: !state.me.isReady });
+      await refresh();
+    } catch (error) {
+      setErr(error instanceof ApiRequestError ? error.message : "준비 상태 변경에 실패했어요.");
+    } finally {
+      setReadyLoading(false);
     }
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <Card className="border-brand/30 bg-brand/5 shadow-sm">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <p className="text-sm font-bold text-ink">🙋 준비 현황</p>
-            <p className="mt-0.5 text-xs text-ink-soft">모두 준비되면 호스트가 게임을 시작해요</p>
-          </div>
-          <Badge tone={readyCount === participantCount && participantCount >= MIN_PARTICIPANTS ? "accent" : "brand"}>
-            준비 {readyCount}/{participantCount}명
-          </Badge>
-        </div>
-        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-surface-2">
-          <div
-            className="h-full rounded-full bg-brand transition-all"
-            style={{ width: `${participantCount ? Math.round((readyCount / participantCount) * 100) : 0}%` }}
-          />
-        </div>
-        <p className="mt-2 text-[11px] text-ink-soft">
-          {participantCount < MIN_PARTICIPANTS
-            ? `최소 ${MIN_PARTICIPANTS}명이 필요해요 (현재 ${participantCount}명)`
-            : readyCount === participantCount
-              ? "전원 준비 완료! 호스트의 시작을 기다리는 중…"
-              : `${participantCount - readyCount}명이 아직 준비 중이에요`}
+    <div className="space-y-4 pb-8">
+      <Card>
+        <SectionTitle
+          right={<Badge tone={hasSelfie ? "accent" : "warn"}>{hasSelfie ? "등록 완료" : "필수"}</Badge>}
+        >
+          1. 본인 셀카 촬영 (필수)
+        </SectionTitle>
+        <p className="mb-3 text-xs text-ink-soft">
+          사진 미션 AI 자동 판정과 미니게임 프로필 카드로 사용돼요. 지금 얼굴이 잘 보이게 찍어 주세요!
         </p>
+        <div className="flex items-center gap-4">
+          <div className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-line bg-surface-2">
+            {selfiePreview || state.me.selfieUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={selfiePreview ?? state.me.selfieUrl ?? ""}
+                alt="내 셀카"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center text-2xl">📸</div>
+            )}
+          </div>
+          <label className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-line bg-surface-2 px-4 text-sm font-semibold text-ink hover:brightness-95">
+            {uploadingSelfie ? "업로드 중…" : hasSelfie ? "셀카 다시 찍기" : "카메라로 셀카 찍기"}
+            <input
+              type="file"
+              accept="image/*"
+              capture="user"
+              disabled={uploadingSelfie}
+              onChange={handleSelfieChange}
+              className="hidden"
+            />
+          </label>
+        </div>
       </Card>
 
       <Card>
         <SectionTitle
-          right={isReady ? <Badge tone="accent">준비 완료 ✅</Badge> : <Badge tone="neutral">작성 중</Badge>}
+          right={
+            <Badge tone={filledCount === PROFILE_QUESTIONS.length ? "accent" : "neutral"}>
+              {filledCount} / {PROFILE_QUESTIONS.length}
+            </Badge>
+          }
         >
-          ✍️ 나를 소개하는 키워드 3개
+          2. 프로필 11문항 작성
         </SectionTitle>
-        <p className="mb-3 text-xs leading-relaxed text-ink-soft">
-          나를 섬기는 비밀 마니또가 미션을 하면 이 키워드가 하나씩 공개돼요. 너무 뻔하지 않게, 그래도 나다운 걸로!
+        <p className="mb-3 text-xs text-ink-soft">
+          0번 나이대는 AI 질문에만 모호하게 쓰이고 힌트 카드에는 나오지 않아요. 1~10번은 가챠 힌트 카드가 됩니다!
         </p>
-        <div className="flex flex-col gap-3">
-          {values.map((v, i) => (
-            <div key={i}>
-              <label htmlFor={`kw-${i}`} className="mb-1 block text-xs font-semibold text-ink-soft">
-                #{i + 1} {labelFor(i + 1)}
+
+        <div className="space-y-3">
+          {PROFILE_QUESTIONS.map((q) => (
+            <div key={q.index}>
+              <label className="mb-1 block text-xs font-semibold text-ink">
+                {q.index === 0 ? "기본" : `${q.index}.`} {q.label}
               </label>
-              <Input
-                id={`kw-${i}`}
-                value={v}
-                maxLength={30}
-                disabled={isReady || toggling}
-                placeholder={["예: 수영선수 출신", "예: 요즘 빠진 취미", "예: 기타 연주"][i]}
-                onChange={(e) => {
-                  const next = [...values];
-                  next[i] = e.target.value;
-                  setValues(next);
-                  if (error) setError(null);
-                }}
-              />
+              {q.index === 0 ? (
+                <div className="grid grid-cols-2 gap-2">
+                  {AGE_OPTIONS.map((opt) => {
+                    const selected = answers[0] === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setAnswers((prev) => ({ ...prev, 0: opt }))}
+                        className={`min-h-11 rounded-xl border px-3 text-sm font-semibold transition ${
+                          selected
+                            ? "border-brand bg-brand/15 text-brand"
+                            : "border-line bg-surface-2 text-ink-soft"
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <Input
+                  value={answers[q.index] ?? ""}
+                  onChange={(e) => setAnswers((prev) => ({ ...prev, [q.index]: e.target.value }))}
+                  placeholder={q.placeholder}
+                  maxLength={100}
+                />
+              )}
             </div>
           ))}
         </div>
 
-        <ErrorText>{error}</ErrorText>
+        <ErrorText message={err} />
+        {msg && <p className="mt-2 text-xs font-semibold text-accent">{msg}</p>}
 
-        {isReady ? (
-          <div className="mt-4 flex flex-col gap-2">
-            <p className="rounded-xl bg-accent/10 p-3 text-center text-sm font-semibold text-accent">
-              준비 완료! 다른 친구들을 기다리고 있어요 🙌
-            </p>
-            <Button type="button" variant="secondary" loading={toggling} onClick={handleCancelReady}>
-              준비 취소하고 수정하기
-            </Button>
-          </div>
-        ) : (
-          <Button
-            type="button"
-            className="mt-4 w-full"
-            loading={toggling}
-            disabled={!allFilled || toggling}
-            onClick={handleReady}
-          >
-            {saving ? "저장 중…" : "✅ 준비 완료"}
+        <div className="mt-4 flex gap-2">
+          <Button variant="secondary" loading={saving} onClick={handleSave} className="flex-1">
+            임시 저장
           </Button>
-        )}
+          <Button
+            variant={state.me.isReady ? "secondary" : "primary"}
+            loading={readyLoading}
+            disabled={!state.me.isReady && !canReady}
+            onClick={handleToggleReady}
+            className="flex-1"
+          >
+            {state.me.isReady ? "준비 취소" : "✅ 준비 완료"}
+          </Button>
+        </div>
       </Card>
 
-      <p className="px-1 text-center text-[11px] leading-relaxed text-ink-soft">
-        🤫 거짓·진실 게임의 &lsquo;거짓말 순번&rsquo;은 지금 정하지 않아도 돼요. 게임이 시작된 뒤 거짓·진실 탭에서 정하면 됩니다.
-      </p>
+      <Card>
+        <SectionTitle right={<Badge>{state.readyList.length}명 입장</Badge>}>참가자 준비 현황</SectionTitle>
+        <div className="grid grid-cols-2 gap-2">
+          {state.readyList.map((p) => (
+            <div
+              key={p.id}
+              className="flex items-center justify-between rounded-xl border border-line bg-surface-2 px-3 py-2"
+            >
+              <span className="truncate text-sm font-medium text-ink">
+                {p.name}
+                {p.isHost && <span className="ml-1 text-xs text-brand">🎙️</span>}
+              </span>
+              <Badge tone={p.isReady ? "accent" : "neutral"}>{p.isReady ? "준비" : "작성중"}</Badge>
+            </div>
+          ))}
+        </div>
+      </Card>
     </div>
   );
 }

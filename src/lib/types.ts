@@ -1,374 +1,466 @@
 // =====================================================================
-// API 계약 (Server ⇄ Client 공용 타입)
-// UI 코드는 이 파일의 타입만 신뢰할 것. 필드 추가/변경은 PM(Claude) 승인 후에만.
+// v3 API 계약 (Server ⇄ Client 공용 타입) — 타입의 단일 진실
+// UI 코드는 이 파일의 타입만 신뢰한다.
 // =====================================================================
 
-export type SessionStatus = "READY" | "ACTIVE" | "GUESSING" | "FINISHED";
-export type TimerStatus = "IDLE" | "RUNNING" | "PAUSED" | "ENDED";
-export type BetStatus = "OPEN" | "LOCKED" | "RESULT";
-export type Faction = "LIBERAL" | "FASCIST";
-export type Prediction = "WIN" | "LOSE";
-export type SubmissionStatus = "PENDING" | "APPROVED" | "REJECTED";
+export type SessionStatus = "READY" | "ACTIVE" | "FINISHED";
+export type ActiveGame = "NONE" | "DANGEROUS_MANITO" | "JOSEPH_STOREHOUSE";
+export type ItemGrade = "SR" | "R" | "N";
+export type RewardTier = "GENERAL" | "SPECIAL" | "WINNER";
+export type AiMode = "DEDUCTION" | "COMPARE" | "DEFENSE";
+export type AiVerdict = "YES" | "NO" | "PARTLY" | "UNKNOWN";
+export type PhotoMissionStatus = "OPEN" | "PASSED" | "REJECTED" | "APPEALED";
+export type TradeStatus = "PENDING" | "ACCEPTED" | "REJECTED" | "CANCELLED";
 
-/** 모든 API 에러 응답 형태 (HTTP 4xx/5xx) */
+export type ItemCode =
+  // SR (5)
+  | "ANOINTING_SR"
+  | "LAMP_LIGHT"
+  | "SOLOMON_WISDOM"
+  | "RED_SEA_STEAL"
+  | "BABYLON_SHUFFLE"
+  // R (5)
+  | "ANOINTING_R"
+  | "GIDEON_300"
+  | "NEHEMIAH_WALL"
+  | "PILLAR_OF_CLOUD"
+  | "FIVE_LOAVES"
+  // N (10)
+  | "MANNA_QUAIL"
+  | "TALENT_BONUS"
+  | "DAVID_SLING"
+  | "PILLAR_OF_FIRE"
+  | "JERICHO_TRUMPET"
+  | "SCOUT_RADAR"
+  | "SMALL_LAMP"
+  | "MUSTARD_SHIELD"
+  | "SALT_LIGHT_REROLL"
+  | "BLESSING_TRUMPET";
+
 export interface ApiError {
-  error: string; // 사용자에게 그대로 보여줘도 되는 한국어 메시지
+  error: string;
 }
 
-/** 거짓·진실 게임 타이머 (서버 기준 시각으로 계산) */
-export interface TimerView {
-  status: TimerStatus;
-  durationSec: number;
-  /** RUNNING 일 때 종료 시각(ISO). 클라이언트는 serverNow 와의 오프셋으로 보정해 카운트다운 */
-  endsAt: string | null;
-  /** PAUSED/IDLE 일 때 남은 초 */
-  remainingSec: number;
-  revealed: boolean;
-  /** 타이머 종료 후 자동 공개 예정 시각 (공개 전·종료 상태에서만 값이 있음) */
-  revealAt: string | null;
+export interface ProfileQuestionDef {
+  index: number; // 0 = 기본정보(나이대, 덱 제외), 1..10 = 가챠 힌트 카드용 10문항
+  label: string;
+  placeholder: string;
+  isBasicInfo?: boolean;
+  options?: readonly string[];
 }
 
-export interface KeywordSlotView {
-  slot: 1 | 2 | 3;
-  label: string; // "과거 TMI" | "최근 관심사" | "달란트"
+export interface ItemDef {
+  code: ItemCode;
+  grade: ItemGrade;
+  emoji: string;
+  name: string;
+  category: string;
+  description: string;
+  needsTarget?: boolean;
+  needsReturnCard?: boolean;
 }
 
-/** 내가 섬기는 사람 (이름 공개) */
+export interface PhotoMissionDef {
+  code: string;
+  title: string;
+  description: string;
+  requiresTarget: boolean;
+  aiCriteria: string;
+}
+
+// ---------------------------------------------------------------------
+// 참가자 뷰 (ParticipantState)
+// ---------------------------------------------------------------------
+
+export interface TeamMemberBrief {
+  id: string;
+  name: string;
+  selfieUrl: string | null;
+  isLeader: boolean;
+}
+
 export interface TargetView {
   id: string;
   name: string;
-  /** 섬기는 데 참고하도록 키워드 3개는 모두 공개 */
-  keywords: { slot: number; label: string; value: string }[];
+  selfieUrl: string | null;
+  /** 내 타깃이 보유한 나에 대한 힌트 수 (구름기둥 사용 시 null) */
+  exposureHintCount: number | null;
 }
 
-/** 나를 섬기는 비밀 마니또에 대한 힌트 한 칸 (단계별 해금) */
-export interface ManitoHintView {
-  level: number; // 1~maxLevel
-  label: string; // "과거 TMI" | "최근 관심사" | "달란트" | "이름 글자 수" | "이름 초성"
-  /** 해금되었으면 값, 아니면 null */
-  value: string | null;
-  /** 조커 찬스로 얻은 부분 힌트 (키워드 단계에서만, 해금 전) */
-  hint: string | null;
-}
-
-/** 나를 섬기는 비밀 마니또 (정체 비공개 — 최종 추리 대상) */
-export interface ManitoView {
-  unlockedLevel: number;
-  maxLevel: number;
-  hints: ManitoHintView[];
-  /** 힌트 포인트 = 승인 미션 수 + 퀴즈 정답 수 (+관리자 보정) */
-  points: number;
-  pointSources: { missions: number; quizzes: number };
-  /** 다음 힌트 해금에 필요한 누적 포인트 (모두 해금 시 null) */
-  nextUnlockAt: number | null;
-}
-
-export interface MissionView {
-  slot: number; // 1~8
-  title: string;
-  description: string;
-  openedAt: string | null;
-  deadline: string | null;
-  /** 지금 제출 가능한지 (오픈됨 && 내 마감 전 && 미승인) */
-  isActive: boolean;
-  /** 자리비움 유예가 반영된 나의 마감 시각 (유예 없으면 deadline 과 같음) */
-  myDeadline: string | null;
-  /** 자리비움으로 늘어난 시간(초). 0 이면 유예 없음 */
-  graceSec: number;
-  mySubmission: { status: SubmissionStatus; note: string; photoUrl: string | null } | null;
-}
-
-/** 수시 TMI 퀴즈 ("이 TMI 는 누구일까요?") */
-export interface QuizPendingView {
+export interface RadarEntryView {
   id: string;
-  /** WHO = "이 TMI 의 주인공은?" (보기=이름) / BLANK = 특정인의 빈칸 퀴즈 (보기=답) */
-  kind: "WHO" | "BLANK";
-  /** BLANK 일 때 주인공 이름 (WHO 는 null) */
-  subject: string | null;
-  question: string; // WHO: TMI 문장 / BLANK: 빈칸 문제 문장
-  options: string[]; // 4개
+  name: string;
+  selfieUrl: string | null;
+  /** 구름기둥 사용 중이면 null */
+  totalHintCount: number | null;
+  /** 나를 섬기는 비밀 마니또의 힌트 보유 개수 (구름기둥이면 null) */
+  myManitoHintCount: number | null;
+  isTeamMate: boolean;
+  isAway: boolean;
+  /** 불기둥 활성화 시 내 마니또의 면역 여부 감지(내 마니또 본인인지는 비공개) */
+  isScoutHighlight?: boolean;
+}
+
+export interface HintCardView {
+  id: string;
+  /** "[OO님의 비밀 마니또]" — 실명 절대 미노출 */
+  targetLabel: string;
+  /** 내 자신의 정보 카드 여부 (자기 정보 독점 전략용) */
+  isSelfCard: boolean;
+  /** 현재 나를 섬기는 비밀 마니또의 카드 여부 */
+  isMyManitoCard: boolean;
+  questionIndex: number; // 1..10
+  questionLabel: string;
+  answer: string;
+  acquiredVia: "DECK" | "GACHA" | "TRADE" | "CAPTURE" | "ITEM" | "BABYLON";
+  isTeamBadge: boolean;
+}
+
+export interface PendingRewardView {
+  id: string;
+  tier: RewardTier;
+  sourceLabel: string;
+  createdAt: string;
+}
+
+export interface PlayerItemView {
+  id: string;
+  code: ItemCode;
+  grade: ItemGrade;
+  emoji: string;
+  name: string;
+  description: string;
+  needsTarget: boolean;
+  needsReturnCard: boolean;
+  createdAt: string;
+}
+
+export interface TradeOfferView {
+  id: string;
+  direction: "INCOMING" | "OUTGOING";
+  partnerId: string;
+  partnerName: string;
+  offeredCard: { id: string; targetLabel: string; questionLabel: string };
+  requestedCard: { id: string; targetLabel: string; questionLabel: string };
+  status: TradeStatus;
+  createdAt: string;
+}
+
+export interface DirectMessageView {
+  id: string;
+  fromId: string;
+  fromName: string;
+  toId: string;
+  toName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface NotificationView {
+  id: string;
+  kind: string;
+  message: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
+export interface GeneralQuizView {
+  id: string;
+  category: "COMMON" | "BIBLE";
+  kind: "OX" | "CHOICE";
+  question: string;
+  options: string[];
   expiresAt: string;
 }
 
-export interface QuizView {
-  pending: QuizPendingView | null;
-  score: number; // 누적 정답 수
-  answered: number;
-}
-
-/** POST /api/me/quiz/answer 응답 */
-export interface QuizAnswerResult {
-  correct: boolean;
-  correctAnswer: string;
-  score: number;
-}
-
-/** 질문 우편함 */
-export interface MailItemView {
+export interface PhotoMissionView {
   id: string;
+  missionCode: string;
+  title: string;
+  description: string;
+  requiresTarget: boolean;
+  openedAt: string;
+  deadlineAt: string;
+  myDeadlineAt: string;
+  graceSec: number;
+  isActive: boolean;
+  status: PhotoMissionStatus;
+  photoUrl: string | null;
+  aiReason: string | null;
+  aiComment: string | null;
+}
+
+export interface AiQuestionView {
+  id: string;
+  mode: AiMode;
+  compareTargetName: string | null;
   question: string;
-  answer: string | null;
+  verdict: AiVerdict;
+  answer: string;
   createdAt: string;
-  answeredAt: string | null;
-}
-
-export interface InboxItemView extends MailItemView {
-  /** MY_MANITO = 나를 섬기는 비밀 마니또(익명) / MY_TARGET = 내가 섬기는 사람(이름 공개) */
-  from: "MY_MANITO" | "MY_TARGET";
-  fromLabel: string; // "🎭 비밀 마니또" | 이름
-}
-
-export interface MailboxView {
-  limit: number; // 방향별 최대 질문 수 (3)
-  /** 내가 섬기는 사람에게 보낸 질문 (상대는 보낸 사람을 모름) */
-  toTarget: { remaining: number; items: MailItemView[] };
-  /** 나를 섬기는 비밀 마니또에게 보낸 질문 (상대는 내 이름을 앎) */
-  toManito: { remaining: number; items: MailItemView[] };
-  /** 나에게 온 질문 (최신순) */
-  inbox: InboxItemView[];
-  unansweredCount: number;
-}
-
-export interface JokerQuizView {
-  question: string;
-  options: string[]; // 4개
-}
-
-export interface JokerView {
-  used: boolean;
-  /** 사용했지만 아직 답을 제출하지 않았으면 퀴즈가 들어있음 */
-  pendingQuiz: JokerQuizView | null;
-  /** 답 제출 결과: true 정답 / false 오답 / null 미제출 */
-  solved: boolean | null;
-  /** 조커 대상이 된 키워드 슬롯 */
-  slot: number | null;
-  /** 사용 가능한 미해금 키워드가 있는지 */
-  available: boolean;
-}
-
-export interface BetView {
-  status: BetStatus;
-  mine: { faction: Faction; prediction: Prediction } | null;
-  winningFaction: Faction | null;
-  /** RESULT 상태에서 내 배팅 적중 여부 */
-  myBetCorrect: boolean | null;
-  hiddenQuest: string | null;
-}
-
-export interface TruthLieRevealRow {
-  participantId: string;
-  name: string;
-  lieTurn: number | null; // 미제출자는 null
-}
-
-export interface PersonRef {
-  id: string;
-  name: string;
-}
-
-export interface ChainLinkView {
-  position: number;
-  giver: PersonRef;
-  receiver: PersonRef;
-  receiverAlias: string;
-  approvedMissions: number;
-  guess: PersonRef | null;
-  guessCorrect: boolean | null;
 }
 
 export interface EndingView {
-  /** position 순으로 정렬된 전체 순환 고리 (A→B→C→…→A) */
-  chain: ChainLinkView[];
-  /** 베스트 마니또 (승인 미션 수 최다, 동률 시 정답자 우선) */
-  bestManitos: PersonRef[];
-  /** 나를 섬긴 사람 (나의 비밀 마니또) */
-  mySecretManito: PersonRef | null;
+  winnerTeam: {
+    leaderId: string;
+    leaderName: string;
+    members: { id: string; name: string; selfieUrl: string | null }[];
+  } | null;
+  initialRing: Array<{
+    position: number;
+    giverId: string;
+    giverName: string;
+    receiverId: string;
+    receiverName: string;
+  }>;
+  teams: Array<{
+    leaderId: string;
+    leaderName: string;
+    size: number;
+    members: { id: string; name: string; selfieUrl: string | null }[];
+  }>;
+  photoAlbum: Array<{
+    id: string;
+    participantName: string;
+    missionTitle: string;
+    photoUrl: string;
+    aiComment: string | null;
+    submittedAt: string;
+  }>;
 }
 
-export type AskVerdict = "YES" | "NO" | "PARTLY" | "UNKNOWN";
+// ---------------------------------------------------------------------
+// 미니게임 1: 위험한 마니또 (DangerousManitoView)
+// ---------------------------------------------------------------------
 
-/** AI 스무고개 대상: 나를 섬기는 비밀 마니또만 (섬기는 친구는 이미 공개) */
-export type AskAbout = "MANITO";
+export type DmPhase = "SETUP" | "PLAYING" | "VOTING" | "GAME_OVER";
 
-export interface AskEntryView {
-  about: AskAbout;
-  question: string;
-  verdict: AskVerdict; // 예 / 아니오 / 조금 / 알 수 없음
-  answer: string; // 한 문장 힌트
+export interface DmPlayerCardView {
+  participantId: string;
+  name: string;
+  selfieUrl: string | null;
+  yellowCards: number;
+  isOut: boolean;
+  outReason: "WORD" | "ACTION" | null;
+  /** 생존 중인 본인 카드에서는 반드시 null (스포일러 차단) */
+  forbiddenWord: string | null;
+  forbiddenAction: string | null;
+  /** GAME_OVER 또는 탈락 시 공개되는 금기 지정자 이름 */
+  assignedByName: string | null;
+}
+
+export interface DmVoteView {
+  id: string;
+  accuserId: string;
+  accuserName: string;
+  accusedId: string;
+  accusedName: string;
+  kind: "WORD" | "ACTION";
+  /** 피고발자 본인에게는 null (스포일러 차단) */
+  targetText: string | null;
+  voteEndsAt: string;
+  myRole: "ACCUSED" | "ACCUSER" | "JURY";
+  myVote: boolean | null;
+  yesCount: number;
+  noCount: number;
+  eligibleCount: number;
+  neededYes: number;
+}
+
+export interface DangerousManitoView {
+  kind: "DANGEROUS_MANITO";
+  roundId: string;
+  roundNo: number;
+  phase: DmPhase;
+  firstQuestionerName: string | null;
+  playingStartedAt: string | null;
+  lastToast: string | null;
+  setupProgress: { submitted: number; total: number };
+  mySetupTarget: { id: string; name: string; selfieUrl: string | null; submitted: boolean } | null;
+  myStatus: { yellowCards: number; isOut: boolean; outReason: "WORD" | "ACTION" | null };
+  players: DmPlayerCardView[];
+  activeVote: DmVoteView | null;
+  winner: { id: string; name: string; selfieUrl: string | null } | null;
+}
+
+// ---------------------------------------------------------------------
+// 미니게임 2: 요셉의 창고 (JosephStorehouseView)
+// ---------------------------------------------------------------------
+
+export type JsPhase = "SHOP" | "NEGOTIATION" | "INVEST" | "RESULT" | "GAME_OVER";
+export type JsResource = "wheat" | "livestock" | "oil" | "wine";
+
+export interface JsTeamSummaryView {
+  id: string;
+  houseName: string;
+  memberCount: number;
+  initialBonus: number;
+  totalAssets: number;
+  cash: number;
+  members: { id: string; name: string }[];
+  isMyTeam: boolean;
+}
+
+export interface JsPurchaseView {
+  id: string;
+  roundNo: number;
+  level: 1 | 2 | 3;
+  cost: number;
+  contentText: string;
+  buyerName: string | null;
+}
+
+export interface JsMemoView {
+  id: string;
+  roundNo: number;
+  authorId: string;
+  authorName: string;
+  tags: string[];
+  body: string;
+  isShared: boolean;
   createdAt: string;
 }
 
-/** AI 스무고개 (비밀 마니또에 대해 자연어 질문) */
-export interface AskView {
-  /** 서버에 GEMINI_API_KEY 가 설정되어 있고 게임이 ACTIVE 인지 */
-  enabled: boolean;
-  remaining: number;
-  total: number; // 기본 + 승인 미션 보너스
-  maxLength: number;
-  history: AskEntryView[]; // 오래된 순
+export interface JosephStorehouseView {
+  kind: "JOSEPH_STOREHOUSE";
+  gameId: string;
+  gameNo: number;
+  roundNo: number; // 1..6
+  phase: JsPhase;
+  phaseEndsAt: string | null;
+  roundTheme: string;
+  /** Lv.0 길거리 찌라시 (전 팀 공용) */
+  streetRumor: string;
+  revelationSoldOut: boolean;
+  revelationBuyerHouse: string | null;
+  revelationAnnouncedAt: string | null;
+  myTeam: {
+    id: string;
+    houseName: string;
+    memberCount: number;
+    initialBonus: number;
+    cash: number;
+    allocations: Record<JsResource, number>;
+    isConfirmed: boolean;
+    confirmedCount: number;
+    neededConfirmCount: number;
+    myConfirmed: boolean;
+    lastRoundProfit: Record<JsResource, number> | null;
+    lv1PurchasedThisRound: number;
+    lv2PurchasedThisRound: boolean;
+  };
+  myTeamPurchases: JsPurchaseView[];
+  myMemos: JsMemoView[];
+  teamSharedMemos: JsMemoView[];
+  rankings: JsTeamSummaryView[];
+  /** RESULT 또는 GAME_OVER 때만 공개되는 실제 등락률 */
+  revealedRates: Record<JsResource, number> | null;
+  winnerHouse: string | null;
+  /** GAME_OVER 시 전체 라운드 상점 구매 히스토리 */
+  history: Array<{ roundNo: number; houseName: string; level: number; cost: number }> | null;
 }
 
-/** POST /api/me/ask 응답 */
-export interface AskResult extends AskEntryView {
-  remaining: number;
-}
+// ---------------------------------------------------------------------
+// 최상위 ParticipantState & AdminState
+// ---------------------------------------------------------------------
 
-/** GET /api/me/state 응답 */
 export interface ParticipantState {
   serverNow: string;
-  revision: number;
   session: {
     status: SessionStatus;
-    participantCount: number;
-    /** 게임 시작 시각 (셔플 공개 연출을 판마다 한 번만 보여주는 키) */
+    revision: number;
+    activeGame: ActiveGame;
+    isBreakTime: boolean;
+    deckRemaining: number;
+    deckTotal: number;
     startedAt: string | null;
-    /** 준비 완료한 참가자 수 (READY 단계 대기 화면용) */
-    readyCount: number;
   };
-  /** 참가자 이름 목록 (셔플 연출용, 나 포함) */
-  roster: string[];
   me: {
     id: string;
     name: string;
-    keywords: { slot: number; value: string }[]; // 내가 입력한 키워드
-    lieTurn: number | null;
-    /** 준비 완료 여부 (READY 단계) */
+    selfieUrl: string | null;
     isReady: boolean;
-    /** 자리비움 상태 (null = 자리에 있음) */
-    awaySince: string | null;
+    isHost: boolean;
+    isAway: boolean;
+    teamLeaderId: string | null;
+    teamMembers: TeamMemberBrief[];
+    aiCredits: number;
+    myManitoHintCount: number;
+    requiredHintsToCapture: number;
+    guessCooldownUntil: string | null;
+    immuneUntil: string | null;
+    cloakedUntil: string | null;
+    radarDetectUntil: string | null;
+    myManitoImmuneDetected: boolean | null; // 불기둥 활성 시에만 boolean
+    missionBoostUntil: string | null;
+    profileAnswers: Record<number, string>;
   };
-  keywordSlots: KeywordSlotView[];
-  /** ACTIVE 이후에만 존재 */
-  target: TargetView | null; // 내가 섬기는 사람
-  manito: ManitoView | null; // 나를 섬기는 비밀 마니또
-  missions: MissionView[]; // 오픈된 미션만 (slot 오름차순) — 내가 섬기는 사람을 위한 미션
-  approvedMissionCount: number;
-  joker: JokerView | null; // ACTIVE 이후 (비밀 마니또 키워드 대상)
-  ask: AskView | null; // ACTIVE 이후
-  quiz: QuizView | null; // ACTIVE 이후
-  mailbox: MailboxView | null; // ACTIVE 이후
-  truthLie: {
-    timer: TimerView;
-    /** revealed=true 일 때만 채워짐 */
-    reveal: TruthLieRevealRow[] | null;
-  };
-  bet: BetView | null; // ACTIVE 이후
-  guess: {
-    /** "나를 섬긴 비밀 마니또는 누구?" — GUESSING 단계 후보 (나 제외) */
-    candidates: PersonRef[];
-    myGuess: PersonRef | null;
-  } | null;
-  /** FINISHED 일 때만 */
+  readyList: Array<{ id: string; name: string; selfieUrl: string | null; isReady: boolean; isHost: boolean }>;
+  target: TargetView | null;
+  radar: RadarEntryView[];
+  hintCards: HintCardView[];
+  pendingRewards: PendingRewardView[];
+  items: PlayerItemView[];
+  trades: TradeOfferView[];
+  messages: DirectMessageView[];
+  notifications: NotificationView[];
+  generalQuiz: GeneralQuizView | null;
+  photoMissions: PhotoMissionView[];
+  aiHistory: AiQuestionView[];
+  activeGameState: DangerousManitoView | JosephStorehouseView | null;
   ending: EndingView | null;
 }
 
-// ---------------------------------------------------------------------
-// Admin
-// ---------------------------------------------------------------------
 export interface AdminParticipantRow {
   id: string;
   name: string;
-  isBot: boolean; // 테스트 모드 봇
-  isReady: boolean; // 준비 완료
-  alias: string | null;
-  keywordCount: number; // 0~3
-  lieTurn: number | null;
-  hasBet: boolean;
-  hasGuess: boolean;
-  quizScore: number;
-  /** 자리비움 시작 시각 (null = 자리에 있음) */
-  awaySince: string | null;
-  createdAt: string;
+  selfieUrl: string | null;
+  isReady: boolean;
+  isBot: boolean;
+  isHost: boolean;
+  isAway: boolean;
+  profileCount: number;
+  teamLeaderName: string | null;
+  hintCardCount: number;
+  itemCount: number;
+  aiCredits: number;
+  failCount: number;
 }
 
-export interface AdminSubmissionRow {
+export interface AdminAppealRow {
   id: string;
-  missionSlot: number;
+  participantName: string;
   missionTitle: string;
-  participant: PersonRef;
-  note: string;
-  photoUrl: string | null; // 서명 URL (1시간)
-  status: SubmissionStatus;
-  createdAt: string;
+  photoUrl: string | null;
+  aiReason: string | null;
+  submittedAt: string;
 }
 
-export interface AdminMissionRow {
-  slot: number;
-  title: string;
-  description: string;
-  openedAt: string | null;
-  deadline: string | null;
-}
-
-export interface AdminChainRow {
-  id: string;
-  position: number;
-  giver: PersonRef;
-  receiver: PersonRef;
-  receiverAlias: string;
-  /** receiver 가 giver(비밀 마니또)에 대해 해금한 힌트 단계 0~maxHintLevel */
-  unlockedLevel: number;
-  /** giver 의 승인 미션 수 (베스트 마니또 집계) */
-  approvedMissions: number;
-  /** receiver 의 힌트 포인트 (receiver 의 승인 미션 + 퀴즈 정답) */
-  receiverPoints: number;
-  hintUsed: boolean;
-  hintSolved: boolean | null;
-  guess: PersonRef | null;
-  guessCorrect: boolean | null;
-}
-
-export interface AdminBetRow {
-  participant: PersonRef;
-  faction: Faction;
-  prediction: Prediction;
-  correct: boolean | null;
-}
-
-/** GET /api/admin/state 응답 */
 export interface AdminState {
   serverNow: string;
-  revision: number;
   session: {
     status: SessionStatus;
-    startedAt: string | null;
-    /** 준비 완료한 참가자 수 */
-    readyCount: number;
-    /** 미션 랜덤 자동 오픈 사용 여부 */
+    revision: number;
+    activeGame: ActiveGame;
+    isBreakTime: boolean;
     missionAuto: boolean;
-    /** 다음 미션 자동 오픈 예정 시각 (없으면 null) */
-    nextMissionAt: string | null;
-    minParticipants: number;
-    canStart: boolean;
+    deckRemaining: number;
+    deckTotal: number;
+    startedAt: string | null;
   };
   participants: AdminParticipantRow[];
-  missions: AdminMissionRow[]; // 항상 8개 (slot 1~8)
-  submissions: AdminSubmissionRow[]; // 최신순
-  chains: AdminChainRow[]; // ACTIVE 이후, position 순
-  truthLie: {
-    timer: TimerView;
-    reveal: TruthLieRevealRow[]; // 관리자는 항상 볼 수 있음
-  };
-  bets: {
-    status: BetStatus;
-    winningFaction: Faction | null;
-    rows: AdminBetRow[];
-  };
-  unlockThresholds: number[];
-  maxHintLevel: number;
-  tmi: {
-    factCount: number;
-    quizCount: number; // 빈칸 퀴즈가 있는 TMI 수
-    /** 이름별 TMI 수. 부분 일치로 연결된 참가자 이름(matchedName). matched=false 면 퀴즈에 안 나옴 */
-    subjects: { name: string; count: number; matched: boolean; matchedName: string | null }[];
-  };
-  quiz: { pendingCount: number; answeredCount: number; correctCount: number };
-  /** 테스트 모드 봇 수 (0 이 아니면 콘솔에 경고 표시) */
   botCount: number;
-}
-
-/** POST /api/admin/test/act 응답 */
-export interface BotActResult {
-  ok: true;
-  summary: string; // 예: "미션 제출 3건, 배팅 3건, 추리 0건"
+  activeLinks: Array<{
+    giverName: string;
+    receiverName: string;
+    status: string;
+  }>;
+  appeals: AdminAppealRow[];
+  recentCaptures: Array<{
+    id: string;
+    catcherName: string;
+    guessedName: string;
+    result: string;
+    createdAt: string;
+  }>;
 }

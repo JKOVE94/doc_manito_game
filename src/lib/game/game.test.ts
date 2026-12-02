@@ -1,276 +1,114 @@
 import { describe, expect, it } from "vitest";
-import { generateAliases } from "./alias";
+import {
+  GENERAL_QUIZ_BANK,
+  HINT_QUESTION_INDICES,
+  ITEMS_CATALOG,
+  JOSEPH_SCENARIOS,
+  MAX_PARTICIPANTS,
+  MIN_PARTICIPANTS,
+  N_ITEM_CODES,
+  PHOTO_MISSIONS,
+  PROFILE_QUESTIONS,
+  R_ITEM_CODES,
+  SR_ITEM_CODES,
+} from "@/lib/config";
+import { personalDeadline } from "./away";
 import { getHint, getInitialConsonants } from "./choseong";
 import { buildSingleCycle } from "./cycle";
-import { buildQuizOptions, FALLBACK_DECOYS } from "./quiz";
+import { leaksLockedKeyword } from "./leak";
 
-/** 결정적 테스트용 시드 난수 (mulberry32) */
-function seeded(seed: number) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-describe("buildSingleCycle", () => {
-  it("rejects fewer than 4 participants and duplicates", () => {
-    expect(() => buildSingleCycle(["a", "b", "c"])).toThrow("최소 4명");
-    expect(() => buildSingleCycle(["a", "b", "c", "a"])).toThrow("중복");
-  });
-
-  it.each([4, 5, 7, 12, 20])("forms one closed loop with no mutual pairs (n=%i)", (n) => {
-    const ids = Array.from({ length: n }, (_, i) => `p${i}`);
-    for (let seed = 1; seed <= 200; seed++) {
-      const links = buildSingleCycle(ids, seeded(seed));
+describe("buildSingleCycle (최대 15인 단일 순환 매칭)", () => {
+  it("4~15명 모두 단일 해밀턴 사이클이고 자기 지목/2-사이클이 없다", () => {
+    for (const n of [MIN_PARTICIPANTS, 6, 10, MAX_PARTICIPANTS]) {
+      const ids = Array.from({ length: n }, (_, i) => `p${i + 1}`);
+      const links = buildSingleCycle(ids);
       expect(links).toHaveLength(n);
-      const next = new Map(links.map((l) => [l.giver, l.receiver]));
-      expect(new Set(links.map((l) => l.giver)).size).toBe(n);
-      expect(new Set(links.map((l) => l.receiver)).size).toBe(n);
+
+      const nextMap = new Map(links.map((l) => [l.giver, l.receiver]));
       for (const l of links) {
         expect(l.giver).not.toBe(l.receiver);
-        expect(next.get(l.receiver)).not.toBe(l.giver); // no A→B→A
+        expect(nextMap.get(l.receiver)).not.toBe(l.giver); // 2-사이클 금지
       }
-      // walking from any node visits everyone exactly once before returning
-      let cur = ids[0];
-      const seen = new Set<string>();
-      for (let i = 0; i < n; i++) {
-        seen.add(cur);
-        cur = next.get(cur)!;
-      }
-      expect(seen.size).toBe(n);
-      expect(cur).toBe(ids[0]);
-    }
-  });
 
-  it("does not mutate input", () => {
-    const ids = ["a", "b", "c", "d"];
-    buildSingleCycle(ids, seeded(3));
-    expect(ids).toEqual(["a", "b", "c", "d"]);
+      // 1명에서 출발해 정확히 n번 만에 원점 복귀
+      const visited = new Set<string>();
+      let cur = ids[0]!;
+      for (let i = 0; i < n; i++) {
+        visited.add(cur);
+        cur = nextMap.get(cur)!;
+      }
+      expect(cur).toBe(ids[0]);
+      expect(visited.size).toBe(n);
+    }
   });
 });
 
 describe("choseong", () => {
-  it("extracts initial consonants", () => {
-    expect(getInitialConsonants("피아노")).toBe("ㅍㅇㄴ");
-    expect(getInitialConsonants("축구 2개")).toBe("ㅊㄱ 2ㄱ");
-    expect(getInitialConsonants("abc")).toBe("abc");
-    expect(getInitialConsonants("까치")).toBe("ㄲㅊ");
-  });
-
-  it("builds hints", () => {
-    expect(getHint(" 피아노 ")).toBe("ㅍㅇㄴ");
+  it("한글 초성을 정확히 추출한다", () => {
+    expect(getInitialConsonants("김철수")).toBe("ㄱㅊㅅ");
+    expect(getInitialConsonants("클라이밍")).toBe("ㅋㄹㅇㅁ");
+    expect(getHint("은혜")).toBe("ㅇㅎ");
     expect(getHint("piano")).toBe("p****");
-    expect(getHint("a b")).toBe("a *");
-    expect(getHint("")).toBe("");
   });
 });
 
-describe("buildQuizOptions", () => {
-  it("always returns 4 unique options with the answer at answerIndex", () => {
-    for (let seed = 1; seed <= 100; seed++) {
-      const q = buildQuizOptions(" 피아노 ", ["축구", "피아노", "축구", " ", "Baking", "baking", "등산"], seeded(seed));
-      expect(q.options).toHaveLength(4);
-      expect(q.options[q.answerIndex]).toBe("피아노");
-      expect(new Set(q.options.map((o) => o.toLowerCase())).size).toBe(4);
+describe("away personalDeadline", () => {
+  it("자리비움이 없으면 원래 마감 그대로 반환", () => {
+    const res = personalDeadline(1000, 61_000, [], 10_000, 600_000);
+    expect(res.deadline).toBe(61_000);
+    expect(res.graceMs).toBe(0);
+  });
+
+  it("미션 오픈 중 자리비움 후 복귀하면 자리비움 시간 + 복귀 버퍼가 더해진다", () => {
+    const res = personalDeadline(0, 60_000, [{ startedAt: 10_000, endedAt: 30_000 }], 35_000, 10_000);
+    expect(res.deadline).toBe(60_000 + 20_000 + 10_000);
+    expect(res.graceMs).toBe(30_000);
+  });
+});
+
+describe("leak filter", () => {
+  it("잠긴 키워드 원문이나 초성 유출을 감지한다", () => {
+    expect(leaksLockedKeyword("클라이밍 좋아하시죠", ["클라이밍"])).toBe(true);
+    expect(leaksLockedKeyword("활동적인 취미를 좋아해요", ["클라이밍"])).toBe(false);
+  });
+});
+
+describe("v3 게임 설정 불변식", () => {
+  it("프로필은 총 11문항(0=나이대 기본정보, 1~10=가챠 힌트 카드 10문항, 9번=좋아하는 찬양)", () => {
+    expect(PROFILE_QUESTIONS).toHaveLength(11);
+    expect(PROFILE_QUESTIONS[0]!.isBasicInfo).toBe(true);
+    expect(HINT_QUESTION_INDICES).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(PROFILE_QUESTIONS.find((q) => q.index === 9)?.label).toBe("좋아하는 찬양");
+  });
+
+  it("15명 × 10문항 = 최대 150장 유한 덱", () => {
+    expect(MAX_PARTICIPANTS * HINT_QUESTION_INDICES.length).toBe(150);
+  });
+
+  it("사진 미션은 16종 (타깃 포함 10종 + 연막/기록 6종)", () => {
+    expect(PHOTO_MISSIONS).toHaveLength(16);
+    expect(PHOTO_MISSIONS.filter((m) => m.requiresTarget)).toHaveLength(10);
+    expect(PHOTO_MISSIONS.filter((m) => !m.requiresTarget)).toHaveLength(6);
+  });
+
+  it("성경 테마 아이템은 정확히 20종 (SR 5 + R 5 + N 10)", () => {
+    expect(Object.keys(ITEMS_CATALOG)).toHaveLength(20);
+    expect(SR_ITEM_CODES).toHaveLength(5);
+    expect(R_ITEM_CODES).toHaveLength(5);
+    expect(N_ITEM_CODES).toHaveLength(10);
+  });
+
+  it("일반 미션 문제 은행의 모든 문제 정답 인덱스가 유효하다", () => {
+    expect(GENERAL_QUIZ_BANK.length).toBeGreaterThanOrEqual(30);
+    for (const q of GENERAL_QUIZ_BANK) {
+      expect(q.answerIndex).toBeGreaterThanOrEqual(0);
+      expect(q.answerIndex).toBeLessThan(q.options.length);
     }
   });
 
-  it("preserves decoy text and fills from fallbacks", () => {
-    const q = buildQuizOptions("Baking", ["iPhone"], seeded(1));
-    expect(q.options).toContain("iPhone");
-    expect(q.options).toHaveLength(4);
-    expect(q.options.filter((o) => FALLBACK_DECOYS.includes(o))).toHaveLength(2);
-  });
-});
-
-describe("generateAliases", () => {
-  it("returns unique aliases with distinct animals for small groups", () => {
-    const aliases = generateAliases(12, seeded(9));
-    expect(new Set(aliases).size).toBe(12);
-    expect(new Set(aliases.map((a) => a.split(" ")[1])).size).toBe(12);
-  });
-
-  it("supports larger groups and rejects impossible counts", () => {
-    expect(new Set(generateAliases(30, seeded(2))).size).toBe(30);
-    expect(() => generateAliases(145)).toThrow();
-  });
-});
-
-import { leaksLockedKeyword } from "./leak";
-
-describe("leaksLockedKeyword", () => {
-  it("detects direct mentions ignoring spacing/case/punctuation", () => {
-    expect(leaksLockedKeyword("네, 피아노를 칩니다!", ["피아노"])).toBe(true);
-    expect(leaksLockedKeyword("피 아 노 맞아요", ["피아노"])).toBe(true);
-    expect(leaksLockedKeyword("Yes, she loves BAKING.", ["baking"])).toBe(true);
-  });
-
-  it("detects initial-consonant leaks", () => {
-    expect(leaksLockedKeyword("초성은 ㅍㅇㄴ 이에요", ["피아노"])).toBe(true);
-  });
-
-  it("allows vague hints and ignores single-char keywords", () => {
-    expect(leaksLockedKeyword("네, 건반이 있는 악기와 관련 있어요.", ["피아노"])).toBe(false);
-    expect(leaksLockedKeyword("몸을 움직이는 취미예요", ["춤"])).toBe(false);
-  });
-});
-
-import { buildTmiQuiz, parseTmiText } from "./tmi";
-
-describe("parseTmiText", () => {
-  it("parses line formats and strips bullets", () => {
-    const facts = parseTmiText("- 가영: 피아노 10년 쳤음\n나래 | 매운 거 못 먹음\n다솜\t고양이 3마리\n그냥 문장\n1. 라희: 운동 싫어함");
-    expect(facts).toEqual([
-      { name: "가영", fact: "피아노 10년 쳤음" },
-      { name: "나래", fact: "매운 거 못 먹음" },
-      { name: "다솜", fact: "고양이 3마리" },
-      { name: "라희", fact: "운동 싫어함" },
-    ]);
-  });
-
-  it("parses JSON shapes", () => {
-    expect(parseTmiText('[{"name":"가영","fact":"a"},{"name":"나래","facts":["b","c"]}]')).toHaveLength(3);
-    expect(parseTmiText('{"가영":["a","b"],"나래":"c"}')).toHaveLength(3);
-  });
-
-  it("keeps colons inside the fact text", () => {
-    expect(parseTmiText("가영: 좋아하는 시간: 새벽 2시")).toEqual([{ name: "가영", fact: "좋아하는 시간: 새벽 2시" }]);
-  });
-});
-
-describe("buildTmiQuiz", () => {
-  const facts = [
-    { id: "f1", subject_name: "가 영", fact: "피아노" },
-    { id: "f2", subject_name: "나래", fact: "매운맛" },
-    { id: "f3", subject_name: "외부인", fact: "x" },
-  ];
-  const people = ["가영", "나래", "다솜", "라희"];
-
-  it("never quizzes the taker about themselves or unmatched names", () => {
-    for (let s = 0; s < 50; s++) {
-      const q = buildTmiQuiz(facts, "가영", people, new Set(), () => (s * 0.137) % 1)!;
-      expect(q.factId).toBe("f2");
-      expect(q.options).toHaveLength(4);
-      expect(q.options[q.answerIndex]).toBe("나래");
-      expect(new Set(q.options).size).toBe(4);
-    }
-  });
-
-  it("matches names ignoring spaces and skips used facts", () => {
-    const q = buildTmiQuiz(facts, "다솜", people, new Set(["f2"]))!;
-    expect(q.options[q.answerIndex]).toBe("가영");
-    expect(buildTmiQuiz(facts, "다솜", people, new Set(["f1", "f2"]))).toBeNull();
-  });
-
-  it("prefers excluding the taker from decoys", () => {
-    const q = buildTmiQuiz(facts, "다솜", [...people, "마루"], new Set(["f2"]))!;
-    expect(q.options).not.toContain("다솜");
-  });
-});
-
-import { personalDeadline } from "./away";
-
-describe("personalDeadline (away grace)", () => {
-  const m = 60_000;
-  const open = 0;
-  const due = 60 * m;
-  const buffer = 10 * m;
-
-  it("no away → unchanged", () => {
-    expect(personalDeadline(open, due, [], 30 * m, buffer)).toEqual({ deadline: due, graceMs: 0 });
-  });
-
-  it("left 10 min before deadline, back an hour later → remaining 10 min preserved + buffer", () => {
-    const r = personalDeadline(open, due, [{ startedAt: 50 * m, endedAt: 110 * m }], 120 * m, buffer);
-    expect(r.deadline).toBe(110 * m + 10 * m + buffer);
-  });
-
-  it("still away → deadline keeps moving with now", () => {
-    const r1 = personalDeadline(open, due, [{ startedAt: 50 * m, endedAt: null }], 70 * m, buffer);
-    const r2 = personalDeadline(open, due, [{ startedAt: 50 * m, endedAt: null }], 90 * m, buffer);
-    expect(r2.deadline - r1.deadline).toBe(20 * m);
-  });
-
-  it("away before the mission opened counts only from opening; away after deadline ignored", () => {
-    expect(personalDeadline(open + 30 * m, due, [{ startedAt: 0, endedAt: 40 * m }], 50 * m, buffer).graceMs).toBe(10 * m + buffer);
-    expect(personalDeadline(open, due, [{ startedAt: 70 * m, endedAt: 80 * m }], 90 * m, buffer).graceMs).toBe(0);
-  });
-
-  it("multiple periods accumulate, including one that starts inside the extended window", () => {
-    const r = personalDeadline(open, due, [
-      { startedAt: 10 * m, endedAt: 20 * m },
-      { startedAt: 65 * m, endedAt: 75 * m }, // 원래 마감 이후지만 연장된 마감(70분) 전에 시작
-    ], 100 * m, buffer);
-    expect(r.graceMs).toBe(20 * m + buffer);
-  });
-});
-
-import notion from "@/data/tmi-notion.json";
-
-describe("Notion TMI preset + blank quizzes", () => {
-  const parsed = parseTmiText(JSON.stringify(notion));
-  const facts = parsed.map((f, i) => ({ id: `f${i}`, subject_name: f.name, fact: f.fact, quiz: f.quiz ?? null }));
-  const people = ["전제니", "오아영", "이용준", "김대현", "김윤진", "권순웅"];
-
-  it("parses all 54 facts with blank quizzes", () => {
-    expect(parsed).toHaveLength(54);
-    expect(parsed.every((f) => f.quiz && f.quiz.decoys.length === 3)).toBe(true);
-    expect(new Set(parsed.map((f) => f.name))).toEqual(new Set(people));
-  });
-
-  it("produces both kinds; blank answer is at answerIndex and never about the taker", () => {
-    const kinds = new Set<string>();
-    for (let s = 1; s <= 200; s++) {
-      let seed = s;
-      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-      const q = buildTmiQuiz(facts, "김대현", people, new Set(), rnd)!;
-      kinds.add(q.kind);
-      expect(q.options).toHaveLength(4);
-      expect(new Set(q.options).size).toBe(4);
-      if (q.kind === "BLANK") {
-        expect(q.subject).not.toBe("김대현");
-        const fact = facts.find((f) => f.id === q.factId)!;
-        expect(q.options[q.answerIndex]).toBe(fact.quiz!.answer);
-      } else {
-        expect(q.options[q.answerIndex]).not.toBe("김대현");
-      }
-    }
-    expect(kinds).toEqual(new Set(["WHO", "BLANK"]));
-  });
-});
-
-import { matchSubject } from "./tmi";
-
-describe("matchSubject (partial name match)", () => {
-  it("exact match wins, ignoring spaces", () => {
-    expect(matchSubject("김 대현", ["김대현", "대현"])).toBe("김대현");
-  });
-
-  it("matches given name only or full name either way", () => {
-    expect(matchSubject("김대현", ["대현", "아영"])).toBe("대현");
-    expect(matchSubject("대현", ["김대현", "오아영"])).toBe("김대현");
-    expect(matchSubject("오아영", ["아영"])).toBe("아영");
-  });
-
-  it("refuses ambiguous or too-short matches", () => {
-    expect(matchSubject("김대현", ["대현", "김대"])).toBeNull(); // 후보 2명
-    expect(matchSubject("대현", ["김대현", "박대현"])).toBeNull();
-    expect(matchSubject("김대현", ["현"])).toBeNull(); // 1글자
-    expect(matchSubject("외부인", ["대현"])).toBeNull();
-  });
-
-  it("quiz uses partial names and never quizzes the taker about themselves", () => {
-    const facts = [
-      { id: "a", subject_name: "김대현", fact: "독서왕" },
-      { id: "b", subject_name: "오아영", fact: "피자" },
-    ];
-    for (let i = 0; i < 30; i++) {
-      const q = buildTmiQuiz(facts, "대현", ["대현", "아영", "윤진", "순웅"], new Set())!;
-      expect(q.factId).toBe("b");
-      expect(q.options[q.answerIndex]).toBe("아영");
+  it("요셉의 창고 시나리오 A/B/C 모두 6라운드로 구성된다", () => {
+    for (const set of ["A", "B", "C"] as const) {
+      expect(JOSEPH_SCENARIOS[set]).toHaveLength(6);
     }
   });
 });

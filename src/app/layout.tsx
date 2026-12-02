@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "대현목장 시크릿 마니또",
-  description: "대현목장 마니또 파티 실시간 게임 플랫폼",
+  title: "시크릿 마니또 × 꼬리잡기",
+  description: "최대 15인 실시간 마니또 · 꼬리잡기 · 미니게임 파티 웹앱",
 };
 
 export const viewport: Viewport = {

@@ -19,14 +19,10 @@ export default function EntryPage() {
     let active = true;
     api<ParticipantState>("/api/me/state")
       .then(() => {
-        if (active) {
-          router.replace("/play");
-        }
+        if (active) router.replace("/play");
       })
       .catch(() => {
-        if (active) {
-          setCheckingAuth(false);
-        }
+        if (active) setCheckingAuth(false);
       });
     return () => {
       active = false;
@@ -48,17 +44,10 @@ export default function EntryPage() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      await api<{ ok: boolean; participantId: string }>("/api/auth/join", {
-        name: trimmedName,
-        pin,
-      });
+      await api("/api/auth/join", { name: trimmedName, pin });
       router.push("/play");
     } catch (err) {
-      if (err instanceof ApiRequestError) {
-        setErrorMsg(err.message);
-      } else {
-        setErrorMsg("입장에 실패했습니다. 네트워크 상태를 확인해주세요.");
-      }
+      setErrorMsg(err instanceof ApiRequestError ? err.message : "입장에 실패했습니다. 네트워크 상태를 확인해주세요.");
     } finally {
       setLoading(false);
     }
@@ -78,86 +67,62 @@ export default function EntryPage() {
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center px-4 py-8">
       <div className="w-full max-w-sm">
-        <header className="mb-6 text-center">
-          <div className="mb-3 inline-flex items-center justify-center rounded-2xl bg-brand/10 p-3 text-3xl">
-            🎁
+        <div className="mb-6 text-center">
+          <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-brand/10 px-3 py-1 text-xs font-semibold text-brand">
+            🎭 최대 15인 파티 게임
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-            대현목장 시크릿 마니또 🎁
-          </h1>
-          <p className="mt-1.5 text-sm font-medium text-brand">
-            10월 3일 마니또 파티
-          </p>
-        </header>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink">시크릿 마니또 × 꼬리잡기</h1>
+          <p className="mt-1.5 text-sm text-ink-soft">이름과 4자리 PIN으로 바로 입장하세요</p>
+        </div>
 
-        <Card className="shadow-md">
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <Card>
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label htmlFor="participant-name" className="mb-1.5 block text-sm font-semibold text-ink">
+              <label htmlFor="name" className="mb-1.5 block text-sm font-semibold text-ink">
                 이름
               </label>
               <Input
-                id="participant-name"
-                name="name"
-                type="text"
-                placeholder="이름 입력 (1~20자)"
+                id="name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                placeholder="실명 또는 닉네임 (예: 홍길동)"
                 maxLength={20}
-                required
                 autoComplete="name"
-                disabled={loading}
               />
             </div>
 
             <div>
-              <label htmlFor="participant-pin" className="mb-1.5 block text-sm font-semibold text-ink">
-                PIN 4자리
+              <label htmlFor="pin" className="mb-1.5 block text-sm font-semibold text-ink">
+                비밀번호 (숫자 4자리)
               </label>
               <Input
-                id="participant-pin"
-                name="pin"
+                id="pin"
                 type="password"
                 inputMode="numeric"
                 pattern="\d{4}"
                 maxLength={4}
-                placeholder="숫자 4자리 (예: 1234)"
                 value={pin}
                 onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-                required
+                placeholder="0000"
                 autoComplete="current-password"
-                disabled={loading}
               />
+              <p className="mt-1 text-xs text-ink-soft">재접속 시 같은 이름+PIN을 입력하면 이어서 할 수 있어요.</p>
             </div>
 
-            <p className="rounded-xl bg-surface-2 p-3 text-xs leading-relaxed text-ink-soft">
-              처음이면 새로 등록, 이미 등록했다면 같은 이름+PIN으로 다시 입장해요. PIN은 잊지 마세요!
-            </p>
+            <ErrorText message={errorMsg} />
 
-            <ErrorText>{errorMsg}</ErrorText>
-
-            <Button
-              type="submit"
-              variant="primary"
-              loading={loading}
-              className="w-full"
-              disabled={loading || !name.trim() || pin.length !== 4}
-            >
+            <Button type="submit" loading={loading} className="w-full">
               입장하기
             </Button>
           </form>
         </Card>
 
-        <footer className="mt-8 text-center">
-          <Link
-            href="/admin"
-            className="inline-flex min-h-11 items-center justify-center px-4 text-xs font-medium text-ink-soft/80 transition hover:text-ink hover:underline"
-          >
-            호스트 콘솔
+        <div className="mt-5 text-center">
+          <Link href="/admin" className="text-xs font-medium text-ink-soft underline-offset-4 hover:underline">
+            관리자 콘솔 →
           </Link>
-        </footer>
+        </div>
       </div>
     </main>
   );
 }
-

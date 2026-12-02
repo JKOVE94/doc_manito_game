@@ -1,0 +1,288 @@
+"use client";
+
+import { useState } from "react";
+import { api, ApiRequestError } from "@/lib/client/api";
+import type { ParticipantState } from "@/lib/types";
+import { Badge, Button, Card, ErrorText, SectionTitle } from "@/components/ui";
+
+export function HomeTab({
+  state,
+  refresh,
+  nowMs,
+}: {
+  state: ParticipantState;
+  refresh: () => Promise<void>;
+  nowMs: number;
+}) {
+  const [selectedSuspect, setSelectedSuspect] = useState<string>("");
+  const [confirmCapture, setConfirmCapture] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const cooldownLeftSec = state.me.guessCooldownUntil
+    ? Math.max(0, Math.ceil((Date.parse(state.me.guessCooldownUntil) - nowMs) / 1000))
+    : 0;
+  const immuneLeftMin = state.me.immuneUntil
+    ? Math.max(0, Math.ceil((Date.parse(state.me.immuneUntil) - nowMs) / 60_000))
+    : 0;
+
+  const canAttemptCapture =
+    state.me.myManitoHintCount >= state.me.requiredHintsToCapture && cooldownLeftSec === 0;
+
+  const candidates = state.radar.filter((r) => !r.isTeamMate);
+
+  const handleCapture = async () => {
+    if (!selectedSuspect) return;
+    setCapturing(true);
+    setErr(null);
+    setFeedback(null);
+    try {
+      const res = await api<{ result: string; message: string }>("/api/me/capture", {
+        guessedId: selectedSuspect,
+      });
+      setFeedback(res.message);
+      setConfirmCapture(false);
+      setSelectedSuspect("");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiRequestError ? e.message : "지목 처리에 실패했어요.");
+    } finally {
+      setCapturing(false);
+    }
+  };
+
+  const handleClaim = async (rewardId: string, choice: "ITEM" | "HINT") => {
+    setClaimingId(rewardId);
+    setErr(null);
+    setFeedback(null);
+    try {
+      const res = await api<{ type: string; drawnCount?: number; itemName?: string; grade?: string }>(
+        "/api/me/reward/claim",
+        { rewardId, choice },
+      );
+      if (res.type === "HINT") {
+        setFeedback(`🃏 공용 덱에서 힌트 카드 ${res.drawnCount}장을 획득했어요! (추리 탭에서 확인)`);
+      } else if (res.type === "ITEM_FALLBACK") {
+        setFeedback(`공용 덱이 소진되어 아이템 [${res.grade}] ${res.itemName}을(를) 대신 획득했어요!`);
+      } else {
+        setFeedback(`🎁 [${res.grade}] ${res.itemName} 아이템을 획득했어요!`);
+      }
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiRequestError ? e.message : "보상 수령에 실패했어요.");
+    } finally {
+      setClaimingId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* 대기 보상 선택함 (일반/특수/우승) */}
+      {state.pendingRewards.length > 0 && (
+        <Card className="border-brand/40 bg-brand/5">
+          <SectionTitle right={<Badge tone="brand">{state.pendingRewards.length}개 대기</Badge>}>
+            🎁 보상 선택하기 (택1)
+          </SectionTitle>
+          <div className="space-y-2.5">
+            {state.pendingRewards.map((r) => {
+              const itemLabel =
+                r.tier === "WINNER"
+                  ? "👑 SR 아이템 (100%)"
+                  : r.tier === "SPECIAL"
+                    ? "✨ 고급 아이템 (R 고확률)"
+                    : "🎲 일반 아이템 (N95/R5)";
+              const hintLabel =
+                r.tier === "WINNER"
+                  ? "🃏 힌트 2~5장"
+                  : r.tier === "SPECIAL"
+                    ? "🃏 힌트 1~2장"
+                    : "🃏 힌트 1장";
+              return (
+                <div key={r.id} className="rounded-xl border border-line bg-surface p-3">
+                  <p className="mb-2 text-xs font-semibold text-ink">{r.sourceLabel}</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      variant="primary"
+                      loading={claimingId === r.id}
+                      onClick={() => handleClaim(r.id, "ITEM")}
+                      className="text-xs"
+                    >
+                      {itemLabel}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      loading={claimingId === r.id}
+                      onClick={() => handleClaim(r.id, "HINT")}
+                      className="text-xs"
+                    >
+                      {hintLabel}
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      {feedback && (
+        <div className="rounded-xl border border-accent/40 bg-accent/10 px-3.5 py-2.5 text-sm font-semibold text-accent">
+          {feedback}
+        </div>
+      )}
+      <ErrorText message={err} />
+
+      {/* 내가 섬기는 친구 + 상시 노출도 */}
+      {state.target && (
+        <Card>
+          <SectionTitle
+            right={
+              state.target.exposureHintCount !== null ? (
+                <Badge tone={state.target.exposureHintCount >= 3 ? "danger" : "warn"}>
+                  ⚠️ 내 힌트 {state.target.exposureHintCount}장 노출
+                </Badge>
+              ) : null
+            }
+          >
+            🤝 내가 섬기는 친구
+          </SectionTitle>
+          <div className="flex items-center gap-3">
+            <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-line bg-surface-2">
+              {state.target.selfieUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={state.target.selfieUrl} alt={state.target.name} className="h-full w-full object-cover" />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-xl">🙂</div>
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-lg font-extrabold text-ink">{state.target.name}</p>
+              <p className="text-xs text-ink-soft">
+                이 친구가 내 힌트를 3장 이상 모으면 내 꼬리를 잡을 수 있어요!
+              </p>
+            </div>
+          </div>
+
+          {/* 활성 버프 배지 */}
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {immuneLeftMin > 0 && <Badge tone="accent">🕊️ 기름부음 면역 ({immuneLeftMin}분 남음)</Badge>}
+            {state.me.cloakedUntil && <Badge tone="brand">☁️ 구름기둥 위장 중</Badge>}
+            {state.me.myManitoImmuneDetected !== null && (
+              <Badge tone={state.me.myManitoImmuneDetected ? "danger" : "accent"}>
+                🔥 불기둥 감지: 내 마니또 면역 {state.me.myManitoImmuneDetected ? "ON" : "OFF"}
+              </Badge>
+            )}
+            {state.me.missionBoostUntil && <Badge tone="warn">🎺 축복의 나팔 부스터 중</Badge>}
+          </div>
+        </Card>
+      )}
+
+      {/* 내 팀 현황 */}
+      <Card>
+        <SectionTitle right={<Badge tone="brand">{state.me.teamMembers.length}명</Badge>}>
+          🛡️ 내 팀 현황
+        </SectionTitle>
+        <div className="flex flex-wrap gap-2">
+          {state.me.teamMembers.map((m) => (
+            <div
+              key={m.id}
+              className="flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 py-1 text-xs font-semibold"
+            >
+              <span>{m.isLeader ? "👑" : "🤝"}</span>
+              <span>{m.name}</span>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      {/* 꼬리잡기 지목 카드 */}
+      <Card>
+        <SectionTitle
+          right={
+            <Badge tone={state.me.myManitoHintCount >= state.me.requiredHintsToCapture ? "accent" : "neutral"}>
+              내 마니또 힌트 {state.me.myManitoHintCount} / {state.me.requiredHintsToCapture}
+            </Badge>
+          }
+        >
+          🎯 꼬리잡기 (내 비밀 마니또 지목)
+        </SectionTitle>
+        <p className="mb-3 text-xs text-ink-soft">
+          나를 섬기는 비밀 마니또를 맞히면 상대의 모든 힌트와 보상이 양도되고 한 팀이 됩니다! 오답 시 10→20→40분 쿨타임이 걸려요.
+        </p>
+
+        {cooldownLeftSec > 0 ? (
+          <div className="rounded-xl bg-danger/10 p-3 text-center text-sm font-bold text-danger">
+            ⏳ 오답 쿨타임 남음: {Math.floor(cooldownLeftSec / 60)}분 {cooldownLeftSec % 60}초
+          </div>
+        ) : !canAttemptCapture ? (
+          <div className="rounded-xl bg-surface-2 p-3 text-center text-xs font-medium text-ink-soft">
+            가챠나 1:1 교환으로 내 비밀 마니또 힌트를{" "}
+            <strong className="text-ink">{state.me.requiredHintsToCapture}개 이상</strong> 모으면 지목할 수 있어요!
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-3 gap-1.5">
+              {candidates.map((c) => {
+                const picked = selectedSuspect === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedSuspect(c.id);
+                      setConfirmCapture(false);
+                    }}
+                    className={`min-h-11 rounded-xl border px-2 text-xs font-semibold transition ${
+                      picked ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface-2 text-ink"
+                    }`}
+                  >
+                    {c.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedSuspect && !confirmCapture && (
+              <Button className="w-full" onClick={() => setConfirmCapture(true)}>
+                🎯 {candidates.find((c) => c.id === selectedSuspect)?.name}님 지목하기
+              </Button>
+            )}
+
+            {selectedSuspect && confirmCapture && (
+              <div className="rounded-xl border border-danger/40 bg-danger/5 p-3">
+                <p className="mb-2 text-xs font-semibold text-danger">
+                  정말 <strong>{candidates.find((c) => c.id === selectedSuspect)?.name}</strong>님을 내 비밀 마니또로
+                  지목할까요? (틀리면 쿨타임 + 상대에게 알림!)
+                </p>
+                <div className="flex gap-2">
+                  <Button variant="danger" loading={capturing} onClick={handleCapture} className="flex-1">
+                    확정 지목!
+                  </Button>
+                  <Button variant="secondary" onClick={() => setConfirmCapture(false)} className="flex-1">
+                    취소
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
+
+      {/* 최근 알림 */}
+      {state.notifications.length > 0 && (
+        <Card>
+          <SectionTitle>🔔 최근 소식</SectionTitle>
+          <div className="space-y-2">
+            {state.notifications.slice(0, 8).map((n) => (
+              <div key={n.id} className="rounded-xl bg-surface-2 px-3 py-2 text-xs text-ink">
+                {n.message}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}

@@ -22,8 +22,7 @@ export function DangerZone({ onRefresh }: DangerZoneProps) {
     setLoading(true);
     setErrorMsg(null);
     try {
-      await api("/api/admin/session", {
-        action: "reset",
+      await api("/api/admin/reset", {
         confirm: "RESET",
         keepParticipants,
       });
