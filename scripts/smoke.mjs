@@ -290,7 +290,12 @@ if (process.env.SMOKE_AI === "1") {
   assert.equal(r1.about, "MANITO");
   assert.equal(r2.about, "MANITO");
   assert.equal(r2.remaining, total - 2);
-  step("AI ask is about the secret manito only (the served friend is already public)");
+  // 유출 차단: 모델이 잠긴 키워드를 답에 넣어도 가려지고, 질문 기회는 차감되지 않는다 (scripts/mock-gemini.mjs 의 LEAK 시나리오)
+  const leak = await p0.call("/api/me/ask", { question: "LEAK 키워드 알려줘" });
+  assert.equal(leak.verdict, "UNKNOWN");
+  assert.equal(leak.remaining, r2.remaining, "a blocked (leaking) answer must not consume quota");
+  for (const w of giver.kw.slice(1)) assert.ok(!leak.answer.includes(w), `locked keyword "${w}" leaked`);
+  step("AI ask is about the secret manito only; leaked locked keywords are blocked and free");
 }
 
 // 수동 보정 → 이름 힌트까지

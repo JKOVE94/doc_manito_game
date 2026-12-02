@@ -1,62 +1,62 @@
-<<<<<<< HEAD
-# doc_manito_game
-=======
 # 대현목장 시크릿 마니또 🎁
 
-10월 3일 마니또 파티용 모바일 웹앱 — 단일 순환 마니또 매칭, 시간제 미션 & 키워드 해금, 조커 퀴즈,
-AI 스무고개 힌트(Gemini), 거짓·진실 게임 타이머, 시크릿 히틀러 배팅, 엔딩 순환 고리 공개.
+모바일 우선 파티 게임 웹앱 (**Next.js 16 · Supabase · Vercel**). 2026-10-03 마니또 파티에서 사용했다.
 
-- 참가자: `/` (이름 + PIN 4자리) → `/play`
-- 호스트: `/admin` (환경변수 `ADMIN_PASSWORD`)
+> 📚 **이어서 작업하려면 [`docs/2026/2026.11.24/`](docs/2026/2026.11.24/00-README.md) 의 인수인계 문서부터 읽으세요.**
+> 현재 상태, 구현된 규칙, 아키텍처, API, 운영·테스트 절차, 알려진 문제, 컨셉 변경 가이드가 정리돼 있습니다.
 
-기획/설계 문서: [`docs/2026/2026.09.29/`](docs/2026/2026.09.29/work-tracker.md)
+## 주요 기능
+
+이름+PIN 입장 · 키워드 3개와 [준비] · 단일 순환 마니또 매칭과 셔플 공개 연출 ·
+**내가 섬기는 친구 / 나를 섬기는 비밀 마니또** 두 관계 · 미션 랜덤 자동 오픈 + 사진 인증 ·
+힌트 포인트로 비밀 마니또 힌트 해금 · 수시 TMI 퀴즈 · 질문 우편함 · AI 스무고개(Gemini) ·
+자리비움(미션 마감 유예) · 거짓·진실 게임 · 시크릿 히틀러 배팅과 한국어 룰북 · 최종 추리와 엔딩 · 호스트 콘솔 · 테스트 모드(봇)
+
+- 참가자: `/` → `/play` · 호스트: `/admin` · 룰북: `/rules`
 
 ## 배포 (Vercel + Supabase)
 
-1. **Supabase** 프로젝트 생성 → SQL Editor 에 [`supabase/schema.sql`](supabase/schema.sql) 전체 실행 (재실행 안전).
-2. Project Settings > API Keys 에서 URL / **Publishable key**(`sb_publishable_…`) / **Secret key**(`sb_secret_…`) 확인.
-   - 환경변수: `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` (레거시 `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` 도 인식)
-3. **Vercel** 에 이 저장소 import → Environment Variables 에 `.env.example` 항목 입력 → Deploy.
-   - `GEMINI_API_KEY` ([Google AI Studio](https://aistudio.google.com/apikey)) 를 넣으면 AI 스무고개 힌트 활성화. 비우면 기능만 꺼짐.
-   - `SESSION_SECRET`: `openssl rand -base64 32`
-4. 배포 URL 의 `/admin` 접속해 로그인 → 참가자에게 `/` 링크(또는 QR) 공유.
+1. **Supabase** 프로젝트 생성 → SQL Editor 에 [`supabase/schema.sql`](supabase/schema.sql) **전체** 실행 (재실행 안전).
+2. Project Settings → API Keys 에서 URL / **Publishable key**(`sb_publishable_…`) / **Secret key**(`sb_secret_…`) 확인.
+3. **Vercel** 에 저장소 import → Environment Variables:
+
+   | 변수 | 필수 | 비고 |
+   |---|---|---|
+   | `NEXT_PUBLIC_SUPABASE_URL` | ✅ | |
+   | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | ✅ | 레거시 `…_ANON_KEY` 도 인식 |
+   | `SUPABASE_SECRET_KEY` | ✅ | 서버 전용. `NEXT_PUBLIC_` 금지. 레거시 `SUPABASE_SERVICE_ROLE_KEY` 도 인식 |
+   | `GEMINI_API_KEY` | 선택 | 없으면 AI 스무고개만 꺼짐 |
+
+   관리자 비밀번호와 쿠키 서명 키는 **DB 에 저장**되므로 환경변수가 필요 없습니다. 변수를 바꾸면 **재배포**해야 적용돼요.
+4. 배포 후 **바로 `/admin` 에 접속해 관리자 비밀번호를 만드세요** (설정 전엔 먼저 접속한 사람이 가져갑니다).
+
+자세한 환경변수·클라우드 DB 확인 SQL·문제 해결은 [`05-ops-deploy-and-testing.md`](docs/2026/2026.11.24/05-ops-deploy-and-testing.md).
 
 ## 로컬 개발
 
 ```bash
 npm install
-cp .env.example .env.local   # 값 채우기
-npm run dev
+npx supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,mailpit,postgres-meta   # Docker 필요, 마이그레이션 자동 적용
+npx supabase status -o env      # API_URL / PUBLISHABLE_KEY / SECRET_KEY → .env.local 에 (.env.example 참고)
+npm run dev                     # http://localhost:3000
 ```
 
-로컬 Supabase(Docker) 사용 시: `npx supabase start` → 출력된 API URL / Publishable / Secret 키를 `.env.local` 에.
-(`supabase/migrations/` 에 스키마가 들어 있어 자동 적용됨)
-
 ```bash
-npm test          # 매칭/초성/퀴즈/닉네임/AI 유출필터 유닛 테스트
-BASE_URL=http://localhost:3000 ADMIN_PASSWORD=... node scripts/smoke.mjs   # 실제 API 풀게임 (⚠️ 데이터 RESET)
+npm test             # 단위 테스트 (순수 함수)
 npm run typecheck
 npm run lint
 ```
 
-## 당일 진행 순서 (호스트)
+통합 스모크(`scripts/smoke.mjs`)는 **게임 데이터를 RESET 합니다.** `.env.local` 이 클라우드를 가리킬 수 있으니 반드시
+[로컬 전용 복사본 절차](docs/2026/2026.11.24/05-ops-deploy-and-testing.md#43-안전한-실행-절차-2026-12-02-에-이-순서로-통과-확인)로만 실행하세요.
 
-| 시점 | 호스트 콘솔 작업 | 참가자 화면 |
-|---|---|---|
-| 입장 | 참가자 현황에서 키워드 3/3 입력 확인 | 이름+PIN 등록 → 키워드 3종 · 거짓말 순번 입력 |
-| 시작 | **마니또 셔플 & 게임 시작** (4명 이상) | 익명 타깃 카드 표시 |
-| 매 시간 | 미션 슬롯 **오픈**(기본 60분) → 제출 **승인/반려** | 미션 완료 보고 → 승인 누적 1·3·5개마다 키워드 해금 |
-| 상시 | (AI 키 설정 시) 별도 조작 없음 | 🔮 AI 스무고개: 타깃에 대해 자연어 질문 (3회 + 승인 미션당 1회) |
-| 레크 1 | 거짓·진실 타이머 **시작**(15분) → 종료 시 자동 공개 | 카운트다운 → 전원 거짓말 순번 공개 |
-| 레크 2 | 배팅 **잠금** → 게임 후 승리 진영 **결과 발표** | 진영 배팅 + 히든 퀘스트 |
-| 17:00 | **최종 추리 오픈** → **결과 공개** | 타깃 지목 → 순환 고리 애니메이션 · 베스트 마니또 |
+> 이 프로젝트의 Next.js 는 학습 데이터와 다릅니다. 코드를 쓰기 전에 [`AGENTS.md`](AGENTS.md) 지시대로 `node_modules/next/dist/docs/` 를 확인하세요.
 
-- 리허설 후엔 **Danger Zone → RESET** (참가자 유지 옵션 가능).
-- 해금 기준(`[1,3,5]`), 미션 기본 문구, 히든 퀘스트 카드는 [`src/lib/config.ts`](src/lib/config.ts) 에서 수정.
+## 보안 모델 (요약)
 
-## 보안 모델
+- 모든 테이블 **RLS ON · 정책 없음** → 브라우저 키로는 매칭/키워드를 읽을 수 없습니다.
+- 데이터는 서버 Route Handler 가 **secret key** 로만 접근하고, 참가자별로 필요한 정보만 가공해 응답합니다.
+- `game_sessions` 만 읽기 허용(비밀 없음) → Realtime 변경 신호로 사용합니다.
+- 사진은 비공개 버킷 + 서명 URL, AI 에는 이름·ID·TMI 를 보내지 않습니다.
 
-모든 테이블 RLS ON · 정책 없음 → 브라우저의 anon 키로는 매칭/키워드를 읽을 수 없음.
-데이터는 서버 Route Handler 가 secret key(service_role 권한)로만 접근하며, 참가자별로 필요한 정보만 가공해 응답.
-`game_sessions` 만 anon 읽기 허용(비밀 정보 없음) → Realtime 변경 신호로 사용.
->>>>>>> 0ed298d (feat: 대현목장 시크릿 마니또 파티 웹앱)
+⚠️ 이 저장소에 참가자 개인 정보(TMI)가 포함돼 있어 공개 여부 점검이 필요합니다 → [`06 문서`](docs/2026/2026.11.24/06-history-decisions-and-issues.md#3-알려진-문제와-위험-우선순위순).
