@@ -228,10 +228,9 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     grade: "SR",
     emoji: "🌊",
     name: "홍해 가르기",
-    category: "강제 탈취",
-    description: "지정한 참가자 1명이 보유한 내 마니또 힌트 카드 1장을 강제로 빼앗아옵니다.",
+    category: "역탈취 방어",
+    description: "다른 참가자가 보유한 내 정보 힌트 카드를 최대 2장 강제 회수해 내 손에 은폐합니다! (내 타깃 팀 우선 회수)",
     maxStock: 1,
-    needsTarget: true,
   },
   BABYLON_SHUFFLE: {
     code: "BABYLON_SHUFFLE",

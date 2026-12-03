@@ -287,29 +287,65 @@ export async function useItem(
     }
 
     case "RED_SEA_STEAL": {
-      if (!myManito) throw conflict("현재 비밀 마니또가 없어요.");
-      const targetCards = must(
+      // 나를 추격 중인 타깃 팀이 보유한 내 정보 카드를 최우선으로, 그 외 타인 보유 내 정보 카드까지 최대 2장 강제 회수
+      const giveLink = activeLinks.find((l) => l.giver_id === me.id || l.giver_id === myLeaderId);
+      const targetTeamIds = giveLink ? teamMemberIds(all, giveLink.receiver_id) : [];
+
+      const myInfoCards = must(
         await db()
           .from("hint_cards")
           .select("*")
           .eq("session_id", session.id)
-          .eq("owner_id", opts.targetId!)
-          .eq("subject_id", myManito.id),
-        "red sea cards",
+          .eq("subject_id", me.id),
+        "red sea my info cards",
       ) as HintCardRow[];
-      if (targetCards.length === 0) {
-        message = "🌊 홍해 가르기를 썼지만, 해당 참가자가 내 마니또 힌트를 가지고 있지 않았어요!";
+
+      const heldByTargetTeam = shuffle(
+        myInfoCards.filter((c) => c.owner_id !== null && targetTeamIds.includes(c.owner_id)),
+      );
+      const heldByOthers = shuffle(
+        myInfoCards.filter(
+          (c) => c.owner_id !== null && !myTeamIds.includes(c.owner_id) && !targetTeamIds.includes(c.owner_id),
+        ),
+      );
+      const inDeck = shuffle(myInfoCards.filter((c) => c.owner_id === null));
+
+      const stolenFromPlayers = [...heldByTargetTeam, ...heldByOthers].slice(0, 2);
+      const toClaim = stolenFromPlayers.length > 0 ? stolenFromPlayers : inDeck.slice(0, 2);
+
+      if (toClaim.length === 0) {
+        await grantReward(session.id, me.id, "SPECIAL", "홍해 가르기 대체 보상");
+        message = "🌊 이미 모든 내 정보 카드를 안전하게 지키고 있어 특수 보상 선택권 1개로 대체되었어요!";
       } else {
-        const stolen = pickRandom(targetCards);
-        must(
-          await db()
-            .from("hint_cards")
-            .update({ owner_id: me.id, acquired_via: "ITEM", is_team_badge: me.team_leader_id !== null, updated_at: new Date().toISOString() })
-            .eq("id", stolen.id),
-          "red sea steal",
-        );
-        await notify(session.id, opts.targetId!, "ITEM_STOLEN", `🌊 누군가의 '홍해 가르기'로 힌트 카드 1장을 빼앗겼습니다!`);
-        message = "🌊 홍해 가르기 성공! 상대가 보유한 내 비밀 마니또 힌트 1장을 강제 탈취했습니다!";
+        const notified = new Set<string>();
+        for (const card of toClaim) {
+          const prevOwner = card.owner_id;
+          must(
+            await db()
+              .from("hint_cards")
+              .update({
+                owner_id: me.id,
+                acquired_via: "ITEM",
+                is_team_badge: me.team_leader_id !== null,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", card.id),
+            "red sea reclaim",
+          );
+          if (prevOwner && !notified.has(prevOwner)) {
+            notified.add(prevOwner);
+            await notify(
+              session.id,
+              prevOwner,
+              "ITEM_STOLEN",
+              "🌊 누군가의 '홍해 가르기'로 보유 중이던 힌트 카드가 회수되었습니다!",
+            );
+          }
+        }
+        message =
+          stolenFromPlayers.length > 0
+            ? `🌊 홍해 가르기 발동! 다른 참가자가 쥐고 있던 내 정보 힌트 ${stolenFromPlayers.length}장을 강제 회수해 은폐했습니다!`
+            : `🌊 홍해 가르기 발동! 공용 덱에 있던 내 정보 힌트 ${toClaim.length}장을 선제 회수해 은폐했습니다!`;
       }
       break;
     }
