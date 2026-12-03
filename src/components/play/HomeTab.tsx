@@ -22,6 +22,8 @@ export function HomeTab({
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [noteText, setNoteText] = useState("");
   const [sendingNote, setSendingNote] = useState(false);
+  const [manitoMsgText, setManitoMsgText] = useState("");
+  const [sendingManitoMsg, setSendingManitoMsg] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -108,7 +110,10 @@ export function HomeTab({
     setErr(null);
     setFeedback(null);
     try {
-      const res = await api<{ message: string }>("/api/me/manito-note", { message: noteText.trim() });
+      const res = await api<{ message: string }>("/api/me/manito-note", {
+        message: noteText.trim(),
+        direction: "TO_TARGET",
+      });
       setFeedback(res.message);
       setNoteText("");
       await refresh();
@@ -116,6 +121,27 @@ export function HomeTab({
       setErr(e instanceof ApiRequestError ? e.message : "쪽지 전송에 실패했어요.");
     } finally {
       setSendingNote(false);
+    }
+  };
+
+  const handleSendToManito = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manitoMsgText.trim()) return;
+    setSendingManitoMsg(true);
+    setErr(null);
+    setFeedback(null);
+    try {
+      const res = await api<{ message: string }>("/api/me/manito-note", {
+        message: manitoMsgText.trim(),
+        direction: "TO_MANITO",
+      });
+      setFeedback(res.message);
+      setManitoMsgText("");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiRequestError ? e.message : "메시지 전송에 실패했어요.");
+    } finally {
+      setSendingManitoMsg(false);
     }
   };
 
@@ -355,8 +381,33 @@ export function HomeTab({
             </Badge>
           }
         >
-          🎯 꼬리잡기 (내 비밀 마니또 지목)
+          🎯 꼬리잡기 (내 비밀 마니또)
         </SectionTitle>
+
+        {/* 나를 섬기는 비밀 마니또에게 메시지 보내기 */}
+        <form onSubmit={handleSendToManito} className="mb-3 space-y-1.5 border-b border-line pb-3">
+          <p className="text-xs font-bold text-ink">🎭 나를 섬기는 비밀 마니또에게 메시지 보내기</p>
+          <div className="flex items-center gap-2">
+            <Input
+              value={manitoMsgText}
+              onChange={(e) => setManitoMsgText(e.target.value)}
+              maxLength={150}
+              className="min-w-0 flex-1 text-xs"
+              placeholder="예: 내 마니또님! 아까 챙겨주셔서 감사해요 ㅎㅎ"
+            />
+            <Button
+              type="submit"
+              iconOnly
+              aria-label="비밀 마니또에게 메시지 전송"
+              loading={sendingManitoMsg}
+              disabled={!manitoMsgText.trim()}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="h-5 w-5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
+              </svg>
+            </Button>
+          </div>
+        </form>
         <p className="mb-3 text-xs text-ink-soft">
           나를 섬기는 비밀 마니또를 맞히면 상대의 모든 힌트와 보상이 양도되고 한 팀이 됩니다! 오답 시 10→20→40분 쿨타임이 걸려요.
         </p>

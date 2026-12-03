@@ -577,13 +577,17 @@ export async function completeCaptureWithPhoto(participantId: string, missionId:
   };
 }
 
-/** 내가 섬기는 친구에게 익명 응원 쪽지 발송 (최대 5회, 첫 2회 발송 시 일반 보상 선택권 지급) */
-export async function sendManitoNote(participantId: string, rawMessage: string) {
+/** 마니또 메시지 발송 (TO_TARGET: 내가 섬기는 친구에게 익명 응원 / TO_MANITO: 나를 섬기는 비밀 마니또에게 메시지) */
+export async function sendManitoNote(
+  participantId: string,
+  rawMessage: string,
+  direction: "TO_TARGET" | "TO_MANITO" = "TO_TARGET",
+) {
   const text = rawMessage.trim();
-  if (!text || text.length > 150) throw badRequest("응원 쪽지는 1~150자로 입력해 주세요.");
+  if (!text || text.length > 150) throw badRequest("메시지는 1~150자로 입력해 주세요.");
 
   const session = await getSession();
-  if (session.status !== "ACTIVE") throw conflict("게임 진행 중에만 응원 쪽지를 보낼 수 있어요.");
+  if (session.status !== "ACTIVE") throw conflict("게임 진행 중에만 메시지를 보낼 수 있어요.");
 
   const all = await listParticipants(session.id);
   const me = all.find((p) => p.id === participantId);
@@ -594,6 +598,21 @@ export async function sendManitoNote(participantId: string, rawMessage: string) 
     await db().from("manito_links").select("*").eq("session_id", session.id).eq("status", "ACTIVE"),
     "load links for note",
   ) as ManitoLinkRow[];
+
+  if (direction === "TO_MANITO") {
+    const recvLink = activeLinks.find((l) => l.receiver_id === myLeaderId);
+    const myManito = recvLink ? all.find((p) => p.id === recvLink.giver_id) : null;
+    if (!myManito) throw conflict("현재 나를 섬기는 비밀 마니또가 없어요.");
+
+    await notify(session.id, myManito.id, "MANITO_NOTE", `💬 내가 섬기는 친구(${me.name})의 메시지: "${text}"`);
+    await notify(session.id, me.id, "MANITO_MSG_SENT", `🎭 내 비밀 마니또에게 보낸 메시지: "${text}"`);
+    await bump(session.id);
+    return {
+      sentCount: 0,
+      rewardGranted: false,
+      message: "🎭 나를 섬기는 비밀 마니또에게 메시지를 보냈어요!",
+    };
+  }
 
   const giveLink = activeLinks.find((l) => l.giver_id === me.id || l.giver_id === myLeaderId);
   const target = giveLink ? all.find((p) => p.id === giveLink.receiver_id) : null;
@@ -613,9 +632,7 @@ export async function sendManitoNote(participantId: string, rawMessage: string) 
     throw conflict("익명 응원 쪽지는 게임당 최대 5회까지 보낼 수 있어요.");
   }
 
-  // 타깃에게 익명 도착 알림 (전역 토스트 팝업!)
   await notify(session.id, target.id, "MANITO_NOTE", `🎭 비밀 마니또의 응원 쪽지: "${text}"`);
-  // 본인 발송 기록
   await notify(session.id, me.id, "MANITO_NOTE_SENT", `💌 ${target.name}님에게 익명 응원 쪽지를 보냈어요: "${text}"`);
 
   const rewardGranted = sentRows.length < 2;

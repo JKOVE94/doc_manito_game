@@ -12,7 +12,20 @@ import { firstQuizAt } from "./away";
 import { hashPin } from "./auth";
 import { badRequest, conflict } from "./http";
 import { nextPhotoMissionAt } from "./missions";
-import { bump, getSession, grantReward, listParticipants, notify, randInt, type ParticipantRow } from "./repo";
+import {
+  bump,
+  getSession,
+  grantReward,
+  leaderOf,
+  listParticipants,
+  notify,
+  randInt,
+  shuffle,
+  type HintCardRow,
+  type ManitoLinkRow,
+  type ParticipantRow,
+  type TradeOfferRow,
+} from "./repo";
 import { deleteSessionPhotos } from "./storage";
 import { db, must } from "./supabase";
 
@@ -297,4 +310,112 @@ export async function createBots(count: number) {
   }
 
   await bump(session.id);
+}
+
+/** 리허설 테스트 도구 1: 봇에게 힌트 배분 + 봇에게 온 1:1 교환 신청 자동 수락 */
+export async function runBotTestActions() {
+  const session = await getSession();
+  if (session.status !== "ACTIVE") throw conflict("게임 진행 중(ACTIVE)에만 실행할 수 있어요.");
+
+  const all = await listParticipants(session.id);
+  const bots = all.filter((p) => p.is_bot);
+  const botIds = new Set(bots.map((b) => b.id));
+  if (bots.length === 0) throw conflict("먼저 테스트 봇을 추가해 주세요.");
+
+  const pendingTrades = must(
+    await db().from("trade_offers").select("*").eq("session_id", session.id).eq("status", "PENDING"),
+    "load pending trades for bots",
+  ) as TradeOfferRow[];
+  let acceptedTrades = 0;
+  for (const t of pendingTrades) {
+    if (botIds.has(t.to_id)) {
+      const { data: ok } = await db().rpc("accept_hint_trade", { p_trade_id: t.id, p_accepter_id: t.to_id });
+      if (ok) {
+        acceptedTrades++;
+        const botName = bots.find((b) => b.id === t.to_id)?.name ?? "봇";
+        await notify(session.id, t.from_id, "TRADE_ACCEPTED", `🎉 ${botName}님이 1:1 힌트 카드 교환을 수락했어요!`);
+      }
+    }
+  }
+
+  const allCards = must(
+    await db().from("hint_cards").select("*").eq("session_id", session.id),
+    "load cards for bots",
+  ) as HintCardRow[];
+  const deck = shuffle(allCards.filter((c) => c.owner_id === null));
+  let deckIdx = 0;
+  let dealt = 0;
+
+  for (const bot of bots) {
+    const owned = allCards.filter((c) => c.owner_id === bot.id).length;
+    const need = Math.max(0, 2 - owned);
+    for (let i = 0; i < need && deckIdx < deck.length; i++) {
+      const card = deck[deckIdx++]!;
+      must(
+        await db()
+          .from("hint_cards")
+          .update({ owner_id: bot.id, acquired_via: "GACHA", updated_at: new Date().toISOString() })
+          .eq("id", card.id)
+          .is("owner_id", null),
+        "deal bot card",
+      );
+      dealt++;
+    }
+  }
+
+  await bump(session.id);
+  return { acceptedTrades, dealt, message: `봇 교환 자동 수락 ${acceptedTrades}건 · 봇 힌트 ${dealt}장 배분 완료!` };
+}
+
+/** 리허설 테스트 도구 2: 특정 참가자에게 '내 비밀 마니또 힌트 3장' 즉시 지급 (꼬리잡기 바로 테스트용) */
+export async function grantManitoHintsForTest(participantId: string) {
+  const session = await getSession();
+  if (session.status !== "ACTIVE") throw conflict("게임 진행 중(ACTIVE)에만 실행할 수 있어요.");
+
+  const all = await listParticipants(session.id);
+  const me = all.find((p) => p.id === participantId);
+  if (!me) throw badRequest("참가자를 찾을 수 없어요.");
+
+  const links = must(
+    await db().from("manito_links").select("*").eq("session_id", session.id).eq("status", "ACTIVE"),
+    "load links for test hints",
+  ) as ManitoLinkRow[];
+  const recvLink = links.find((l) => l.receiver_id === leaderOf(me));
+  if (!recvLink) throw conflict("현재 이 참가자의 비밀 마니또가 없어요.");
+
+  const manitoCards = must(
+    await db()
+      .from("hint_cards")
+      .select("*")
+      .eq("session_id", session.id)
+      .eq("subject_id", recvLink.giver_id)
+      .neq("owner_id", me.id),
+    "load manito cards for test",
+  ) as HintCardRow[];
+
+  const pick = manitoCards.slice(0, 3);
+  for (const c of pick) {
+    must(
+      await db()
+        .from("hint_cards")
+        .update({ owner_id: me.id, acquired_via: "ITEM", updated_at: new Date().toISOString() })
+        .eq("id", c.id),
+      "grant test manito hint",
+    );
+  }
+  await bump(session.id);
+  return { granted: pick.length, message: `${me.name}님에게 비밀 마니또 힌트 ${pick.length}장을 지급했어요! (꼬리잡기 바로 가능)` };
+}
+
+/** 리허설 테스트 도구 3: 특정 참가자에게 우승 보상 선택권 1개 지급 (SR 아이템 / 힌트 2~5장 테스트용) */
+export async function grantTestWinnerReward(participantId: string) {
+  const session = await getSession();
+  if (session.status !== "ACTIVE") throw conflict("게임 진행 중(ACTIVE)에만 실행할 수 있어요.");
+  const all = await listParticipants(session.id);
+  const me = all.find((p) => p.id === participantId);
+  if (!me) throw badRequest("참가자를 찾을 수 없어요.");
+
+  await grantReward(session.id, me.id, "WINNER", "🧪 리허설 테스트 우승 보상");
+  await bump(session.id);
+  return { message: `${me.name}님에게 우승 선택 보상(SR 아이템 vs 힌트 2~5장)을 지급했어요!` };
 }

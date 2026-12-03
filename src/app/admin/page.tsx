@@ -13,6 +13,7 @@ import { DangerZone } from "@/components/admin/DangerZone";
 export default function AdminPage() {
   const { data: state, error, refresh } = useLiveState<AdminState>("/api/admin/state");
   const [busy, setBusy] = useState<string | null>(null);
+  const [testTargetId, setTestTargetId] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -21,8 +22,9 @@ export default function AdminPage() {
     setErr(null);
     setMsg(null);
     try {
-      await api(url, body ?? {});
-      if (okMsg) setMsg(okMsg);
+      const res = await api<{ message?: string }>(url, body ?? {});
+      if (res?.message) setMsg(res.message);
+      else if (okMsg) setMsg(okMsg);
       await refresh();
     } catch (e) {
       setErr(e instanceof ApiRequestError ? e.message : "요청 처리에 실패했어요.");
@@ -251,7 +253,7 @@ export default function AdminPage() {
           </Card>
         )}
 
-        {/* 5. 15인 리허설용 테스트 봇 */}
+        {/* 5. 리허설 테스트 도구 (READY: 봇 추가 / ACTIVE: 봇 교환 수락·힌트 지급·우승 보상 지급) */}
         {state.session.status === "READY" && (
           <Card>
             <SectionTitle>🧪 테스트 도구 (15명 리허설)</SectionTitle>
@@ -270,6 +272,66 @@ export default function AdminPage() {
               >
                 + 15명 꽉 채우기
               </Button>
+            </div>
+          </Card>
+        )}
+
+        {state.session.status === "ACTIVE" && (
+          <Card className="border-brand/30 bg-brand/5">
+            <SectionTitle>🧪 리허설 테스트 도구 (꼬리잡기 · 1:1 교환 검증)</SectionTitle>
+            <div className="space-y-2.5">
+              <Button
+                variant="secondary"
+                className="w-full text-xs"
+                loading={busy === "bots-act"}
+                onClick={() => run("bots-act", "/api/admin/test-tools", { action: "BOTS_ACT" })}
+              >
+                🤖 봇 힌트 2장씩 배분 + 봇에게 온 1:1 교환 자동 수락
+              </Button>
+              <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
+                <select
+                  value={testTargetId}
+                  onChange={(e) => setTestTargetId(e.target.value)}
+                  className="min-h-11 flex-1 rounded-xl border border-line bg-surface px-3 text-xs text-ink"
+                >
+                  <option value="">테스트할 내 계정 선택…</option>
+                  {state.participants
+                    .filter((p) => !p.isBot)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                </select>
+                <Button
+                  variant="secondary"
+                  className="text-xs"
+                  disabled={!testTargetId}
+                  loading={busy === "test-hints"}
+                  onClick={() =>
+                    run("test-hints", "/api/admin/test-tools", {
+                      action: "GRANT_MANITO_HINTS",
+                      participantId: testTargetId,
+                    })
+                  }
+                >
+                  🎯 내 마니또 힌트 3장 지급
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="text-xs"
+                  disabled={!testTargetId}
+                  loading={busy === "test-win"}
+                  onClick={() =>
+                    run("test-win", "/api/admin/test-tools", {
+                      action: "GRANT_WINNER_REWARD",
+                      participantId: testTargetId,
+                    })
+                  }
+                >
+                  👑 SR 우승 보상 지급
+                </Button>
+              </div>
             </div>
           </Card>
         )}
