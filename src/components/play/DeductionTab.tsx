@@ -94,8 +94,6 @@ export function DeductionTab({
           labelCounts.set(c.targetLabel, (labelCounts.get(c.targetLabel) ?? 0) + 1);
         }
         const filterLabels = [...labelCounts.keys()].sort((a, b) => {
-          if (a === "내 마니또") return -1;
-          if (b === "내 마니또") return 1;
           if (a === "내 정보") return -1;
           if (b === "내 정보") return 1;
           return a.localeCompare(b, "ko");
@@ -144,7 +142,7 @@ export function DeductionTab({
                   </button>
                   {filterLabels.map((label) => {
                     const selected = activeFilter === label;
-                    const prefix = label === "내 마니또" ? "🎯 " : label === "내 정보" ? "🔒 " : "";
+                    const prefix = label === "내 정보" ? "🔒 " : "";
                     return (
                       <button
                         key={label}
@@ -172,18 +170,16 @@ export function DeductionTab({
                     <div
                       key={c.id}
                       className={`rounded-xl border p-3 ${
-                        c.isMyManitoCard
-                          ? "border-brand/50 bg-brand/5"
-                          : c.isSelfCard
-                            ? "border-accent/50 bg-accent/5"
-                            : "border-line bg-surface-2"
+                        c.isSelfCard ? "border-accent/50 bg-accent/5" : "border-line bg-surface-2"
                       }`}
                     >
                       <div className="mb-1 flex flex-wrap items-center gap-1.5">
                         {c.isTeamBadge && <Badge tone="brand">[팀]</Badge>}
-                        {c.isMyManitoCard && <Badge tone="danger">🎯 내 마니또</Badge>}
-                        {c.isSelfCard && <Badge tone="accent">🔒 내 정보(은폐)</Badge>}
-                        {!c.isMyManitoCard && !c.isSelfCard && <Badge tone="neutral">{c.targetLabel}</Badge>}
+                        {c.isSelfCard ? (
+                          <Badge tone="accent">🔒 내 정보(은폐)</Badge>
+                        ) : (
+                          <Badge tone="neutral">{c.targetLabel}</Badge>
+                        )}
                       </div>
                       <p className="text-xs text-ink-soft">
                         {c.questionIndex}. {c.questionLabel}

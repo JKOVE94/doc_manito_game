@@ -124,10 +124,9 @@ export async function buildParticipantState(participantId: string): Promise<Part
   const myTarget = giveLink ? byId.get(giveLink.receiver_id) ?? null : null;
   const myManito = recvLink ? byId.get(recvLink.giver_id) ?? null : null;
 
-  // 카드 표기: 내 정보 / 내 마니또(실명 비공개) / 그 외 참가자는 카드 주인공 실명 표기
+  // 카드 표기: 본인(내 정보) 외 모든 참가자는 실명 표기 (내 마니또 여부 미표기)
   const cardLabelForMe = (subjectId: string) => {
     if (subjectId === me.id) return "내 정보";
-    if (myManito && subjectId === myManito.id) return "내 마니또";
     return byId.get(subjectId)?.name ?? "참가자";
   };
 
@@ -138,21 +137,21 @@ export async function buildParticipantState(participantId: string): Promise<Part
   const qLabelMap = new Map(PROFILE_QUESTIONS.map((q) => [q.index, q.label]));
 
   // 내 팀 통합 힌트 카드 목록 ([팀] 배지 자동 포함)
-  const teamHintCards = allCards
-    .filter((c) => c.owner_id !== null && myTeamIds.includes(c.owner_id))
-    .map((c) => ({
-      id: c.id,
-      targetLabel: cardLabelForMe(c.subject_id),
-      isSelfCard: c.subject_id === me.id,
-      isMyManitoCard: !!myManito && c.subject_id === myManito.id,
-      questionIndex: c.question_index,
-      questionLabel: qLabelMap.get(c.question_index) ?? `문항 ${c.question_index}`,
-      answer: answerMap.get(`${c.subject_id}:${c.question_index}`) ?? "",
-      acquiredVia: c.acquired_via,
-      isTeamBadge: c.is_team_badge || c.owner_id !== me.id,
-    }));
-
-  const myManitoHintCount = teamHintCards.filter((c) => c.isMyManitoCard).length;
+  const myTeamCards = allCards.filter((c) => c.owner_id !== null && myTeamIds.includes(c.owner_id));
+  const myManitoHintCount = myManito
+    ? myTeamCards.filter((c) => c.subject_id === myManito.id).length
+    : 0;
+  const teamHintCards = myTeamCards.map((c) => ({
+    id: c.id,
+    targetLabel: cardLabelForMe(c.subject_id),
+    isSelfCard: c.subject_id === me.id,
+    isMyManitoCard: false,
+    questionIndex: c.question_index,
+    questionLabel: qLabelMap.get(c.question_index) ?? `문항 ${c.question_index}`,
+    answer: answerMap.get(`${c.subject_id}:${c.question_index}`) ?? "",
+    acquiredVia: c.acquired_via,
+    isTeamBadge: c.is_team_badge || c.owner_id !== me.id,
+  }));
 
   // 내 노출도 (내 타깃 팀이 보유한 내 힌트 수 — 내 구름기둥 시엔 내 타깃 화면에서 숨김)
   let exposureHintCount: number | null = null;
