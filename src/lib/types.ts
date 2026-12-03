@@ -425,6 +425,12 @@ export interface ParticipantState {
   };
   readyList: Array<{ id: string; name: string; selfieUrl: string | null; isReady: boolean; isHost: boolean }>;
   target: TargetView | null;
+  pendingCapture: {
+    missionId: string;
+    caughtId: string;
+    caughtName: string;
+    caughtSelfieUrl: string | null;
+  } | null;
   radar: RadarEntryView[];
   hintCards: HintCardView[];
   pendingRewards: PendingRewardView[];

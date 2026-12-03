@@ -25,8 +25,10 @@ import {
   type HintCardRow,
   type ManitoLinkRow,
   type ParticipantRow,
+  type PhotoMissionRow,
 } from "./repo";
-import { selfiePrefix } from "./storage";
+import { downloadPhotoBase64, missionPhotoPrefix, selfiePrefix } from "./storage";
+import { generateJson } from "./gemini";
 import { db, must, mustOne } from "./supabase";
 
 const PIN_RE = /^\d{4}$/;
@@ -289,11 +291,141 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     };
   }
 
-  // ================= 꼬리잡기 성공! =================
+  // ================= 정답! 이제 둘이 함께 인증 사진을 찍어야 한 팀 결성 =================
+  const captureCode = `CAPTURE_TOGETHER:${actualManito.id}`;
+  const existingPending = must(
+    await db()
+      .from("photo_missions")
+      .select("id")
+      .eq("session_id", session.id)
+      .eq("participant_id", me.id)
+      .eq("mission_code", captureCode)
+      .eq("status", "OPEN")
+      .maybeSingle(),
+    "check pending capture mission",
+  ) as { id: string } | null;
+
+  let missionId = existingPending?.id ?? "";
+  if (!missionId) {
+    const inserted = mustOne(
+      await db()
+        .from("photo_missions")
+        .insert({
+          session_id: session.id,
+          participant_id: me.id,
+          mission_code: captureCode,
+          requires_target: false,
+          opened_at: new Date(now).toISOString(),
+          deadline_at: new Date(now + 60 * 60_000).toISOString(),
+          status: "OPEN",
+        })
+        .select("id")
+        .single(),
+      "create pending capture photo mission",
+    ) as { id: string };
+    missionId = inserted.id;
+
+    await notify(
+      session.id,
+      actualManito.id,
+      "CAPTURE_FOUND",
+      `🎉 ${me.name}님이 당신의 정체를 알아봤습니다! 지금 만나서 함께 동역자 인증샷을 찍어 주세요!`,
+    );
+  }
+
+  await bump(session.id);
+  return {
+    result: "NEED_PHOTO" as const,
+    missionId,
+    caughtId: actualManito.id,
+    caughtName: actualManito.name,
+    message: `🎉 정답! ${actualManito.name}님이 나를 섬겨준 비밀 마니또입니다! 지금 만나서 둘이 함께 사진을 찍어 올리면 한 팀이 됩니다!`,
+  };
+}
+
+/** 꼬리잡기 2단계: 정체를 알아본 비밀 마니또와 함께 인증 사진을 찍어 올려 최종 팀 결성 */
+export async function completeCaptureWithPhoto(participantId: string, missionId: string, photoPath: string) {
+  const session = await getSession();
+  if (session.status !== "ACTIVE") throw conflict("게임 진행 중에만 팀 결성을 완료할 수 있어요.");
+
+  const all = await listParticipants(session.id);
+  const me = all.find((p) => p.id === participantId);
+  if (!me) throw unauthorized();
+
+  const prefix = missionPhotoPrefix(session.id, me.id);
+  if (!photoPath.startsWith(prefix)) throw badRequest("올바르지 않은 사진 경로예요.");
+
+  const pm = must(
+    await db()
+      .from("photo_missions")
+      .select("*")
+      .eq("id", missionId)
+      .eq("participant_id", me.id)
+      .eq("status", "OPEN")
+      .maybeSingle(),
+    "load pending capture mission",
+  ) as PhotoMissionRow | null;
+  if (!pm || !pm.mission_code.startsWith("CAPTURE_TOGETHER:")) {
+    throw conflict("진행 중인 동역자 인증샷 요청을 찾을 수 없어요.");
+  }
+
+  const caughtId = pm.mission_code.slice("CAPTURE_TOGETHER:".length);
+  const actualManito = all.find((p) => p.id === caughtId);
+  if (!actualManito) throw conflict("대상 참가자를 찾을 수 없어요.");
+
+  // 가벼운 AI 투샷 확인 (2명 이상 함께 찍힌 정상 사진인지 체크; AI 장애 시 현장 진행 막힘 방지를 위해 통과 허용)
+  let aiComment = `🤝 ${me.name}님과 ${actualManito.name}님이 한 팀(동역자)이 된 순간!`;
+  try {
+    const img = await downloadPhotoBase64(photoPath);
+    if (img) {
+      const check = await generateJson<{ pass: boolean; reason: string; comment: string }>({
+        system:
+          "두 사람이 만나 함께 찍은 즐거운 인증 사진인지 확인하세요. 2명 이상의 사람이 함께 나오면 너그럽게 pass: true로 통과시키고 따뜻한 한 줄 코멘트를 적어 주세요. 완전히 검은 화면이거나 혼자 찍은 사진, 사람 없는 사진만 pass: false로 반려하세요.",
+        user: "두 사람이 함께 찍은 동역자 합류 인증 사진인지 확인해 주세요.",
+        images: [{ label: "함께 찍은 인증 사진", mimeType: img.mimeType, data: img.data }],
+        schema: {
+          type: "object",
+          properties: { pass: { type: "boolean" }, reason: { type: "string" }, comment: { type: "string" } },
+          required: ["pass", "reason", "comment"],
+        },
+      });
+      if (!check.pass) {
+        throw badRequest(`함께 찍은 사진이 아니에요! (${check.reason})`);
+      }
+      if (check.comment) aiComment = check.comment.slice(0, 200);
+    }
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith("함께 찍은 사진이 아니에요")) throw e;
+    // Gemini 일시 오류 시 현장 진행을 막지 않고 그대로 통과
+  }
+
+  const now = Date.now();
+  const myLeaderId = leaderOf(me);
+  const myTeamIds = teamMemberIds(all, me.id);
   const caughtLeaderId = leaderOf(actualManito);
   const caughtTeamIds = teamMemberIds(all, caughtLeaderId);
 
-  // 1. 잡힌 팀의 힌트 카드 중 50%(올림)는 잡은 팀으로 양도, 나머지 50%는 공용 덱으로 반납!
+  const activeLinks = must(
+    await db().from("manito_links").select("*").eq("session_id", session.id).eq("status", "ACTIVE"),
+    "load active links for complete",
+  ) as ManitoLinkRow[];
+  const recvLink = activeLinks.find((l) => l.receiver_id === myLeaderId && l.giver_id === actualManito.id);
+
+  // 인증 사진 통과 & 포토 앨범 기록
+  must(
+    await db()
+      .from("photo_missions")
+      .update({
+        photo_path: photoPath,
+        status: "PASSED",
+        ai_comment: aiComment,
+        submitted_at: new Date(now).toISOString(),
+      })
+      .eq("id", pm.id),
+    "pass capture photo mission",
+  );
+
+  // 1. 잡힌 팀의 힌트 카드 중 50%(올림) 양도, 나머지 50% 공용 덱 반납
   const caughtCards = must(
     await db()
       .from("hint_cards")
@@ -312,7 +444,7 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     must(
       await db()
         .from("hint_cards")
-        .update({ owner_id: myLeaderId, acquired_via: "CAPTURE", is_team_badge: true, updated_at: new Date().toISOString() })
+        .update({ owner_id: myLeaderId, acquired_via: "CAPTURE", is_team_badge: true, updated_at: new Date(now).toISOString() })
         .in("id", keepIds),
       "transfer kept hint cards",
     );
@@ -321,13 +453,13 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     must(
       await db()
         .from("hint_cards")
-        .update({ owner_id: null, acquired_via: "DECK", is_team_badge: false, updated_at: new Date().toISOString() })
+        .update({ owner_id: null, acquired_via: "DECK", is_team_badge: false, updated_at: new Date(now).toISOString() })
         .in("id", returnIds),
       "return half hint cards to deck",
     );
   }
 
-  // 2. 잡힌 팀의 미수령 보상 선택권(가챠 티켓) 전량 양도
+  // 2. 미수령 보상 선택권 & 미사용 아이템 전량 양도
   must(
     await db()
       .from("pending_rewards")
@@ -337,8 +469,6 @@ export async function attemptCapture(participantId: string, guessedId: string) {
       .is("claimed_at", null),
     "transfer pending rewards",
   );
-
-  // 3. 잡힌 팀의 미사용 아이템 전량 양도
   must(
     await db()
       .from("player_items")
@@ -349,15 +479,11 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     "transfer items",
   );
 
-  // 4. 한 팀 결성 (잡힌 팀 전원 → 내 리더 산하로 합류) + 연쇄 방지 짧은 숨고르기 쿨타임(3분)
+  // 3. 한 팀 결성 + 짧은 3분 숨고르기 쿨타임
   must(
-    await db()
-      .from("participants")
-      .update({ team_leader_id: myLeaderId })
-      .in("id", caughtTeamIds),
+    await db().from("participants").update({ team_leader_id: myLeaderId }).in("id", caughtTeamIds),
     "merge team",
   );
-
   const successCooldown = new Date(now + CAPTURE_SUCCESS_COOLDOWN_MIN * 60_000).toISOString();
   must(
     await db()
@@ -370,29 +496,29 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     "apply brief success cooldown",
   );
 
-  // 5. 고리 재연결: actualManito → myLeaderId 는 CAPTURED, Z → caughtLeaderId 는 REASSIGNED → 새 Z → myLeaderId
-  must(
-    await db()
-      .from("manito_links")
-      .update({ status: "CAPTURED", updated_at: new Date().toISOString() })
-      .eq("id", recvLink.id),
-    "mark captured link",
-  );
+  // 4. 고리 재연결
+  if (recvLink) {
+    must(
+      await db()
+        .from("manito_links")
+        .update({ status: "CAPTURED", updated_at: new Date(now).toISOString() })
+        .eq("id", recvLink.id),
+      "mark captured link",
+    );
+  }
 
-  const prevLink = activeLinks.find((l) => l.receiver_id === caughtLeaderId && l.id !== recvLink.id);
+  const prevLink = activeLinks.find((l) => l.receiver_id === caughtLeaderId && l.id !== recvLink?.id);
   let gameFinished = false;
-
   if (prevLink) {
     must(
       await db()
         .from("manito_links")
-        .update({ status: "REASSIGNED", updated_at: new Date().toISOString() })
+        .update({ status: "REASSIGNED", updated_at: new Date(now).toISOString() })
         .eq("id", prevLink.id),
       "mark reassigned link",
     );
     const prevGiver = all.find((p) => p.id === prevLink.giver_id);
     const prevGiverLeader = prevGiver ? leaderOf(prevGiver) : null;
-
     if (!prevGiver || prevGiverLeader === myLeaderId || caughtTeamIds.includes(prevGiver.id)) {
       gameFinished = true;
     } else {
@@ -410,7 +536,7 @@ export async function attemptCapture(participantId: string, guessedId: string) {
         session.id,
         prevLink.giver_id,
         "TARGET_CHANGED",
-        `🔄 기존에 섬기던 대상이 종속되어, 이제 새로운 대상을 섬기게 됩니다! 홈 화면을 확인하세요.`,
+        "🔄 기존에 섬기던 대상이 한 팀으로 합류하여, 이제 새로운 대상을 섬기게 됩니다! 홈 화면을 확인하세요.",
       );
     }
   } else {
@@ -421,26 +547,25 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     await db().from("capture_logs").insert({
       session_id: session.id,
       catcher_id: me.id,
-      guessed_id: guessedId,
+      guessed_id: actualManito.id,
       actual_manito_id: actualManito.id,
       result: "SUCCESS",
-      cooldown_min: 0,
+      cooldown_min: CAPTURE_SUCCESS_COOLDOWN_MIN,
     }),
     "log success capture",
   );
 
-  // 전체 알림
   const leaderName = all.find((p) => p.id === myLeaderId)?.name ?? me.name;
   await notify(
     session.id,
     null,
     "CAPTURE_SUCCESS",
-    `🎯 꼬리잡기 성공! ${me.name}님이 비밀 마니또 ${actualManito.name}님을 검거하여 [${leaderName} 팀]으로 합류시켰습니다!`,
+    `🎉 동역자 합류 완료! ${me.name}님이 비밀 마니또 ${actualManito.name}님과 인증샷을 찍고 [${leaderName} 팀]으로 하나가 되었습니다!`,
   );
 
   if (gameFinished) {
     must(await db().from("game_sessions").update({ status: "FINISHED" }).eq("id", session.id), "finish on full capture");
-    await notify(session.id, null, "GAME_FINISHED", `🏆 전원 종속 완료! [${leaderName} 팀]이 최종 우승했습니다!`);
+    await notify(session.id, null, "GAME_FINISHED", `🏆 전원 합류 완료! [${leaderName} 팀]이 최종 우승했습니다!`);
   }
 
   await bump(session.id);
@@ -448,7 +573,7 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     result: "SUCCESS" as const,
     caughtName: actualManito.name,
     gameFinished,
-    message: `🎉 정답! ${actualManito.name}님의 꼬리를 잡아 한 팀이 되었습니다! (힌트 ${keepIds.length}장 양도 · ${returnIds.length}장 공용 덱 반납 · ${CAPTURE_SUCCESS_COOLDOWN_MIN}분 숨고르기)`,
+    message: `🎉 ${actualManito.name}님과 함께 인증샷 완료! 한 팀이 되었습니다! (힌트 ${keepIds.length}장 양도 · ${returnIds.length}장 공용 덱 반납)`,
   };
 }
 

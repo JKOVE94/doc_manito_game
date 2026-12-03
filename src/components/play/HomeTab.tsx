@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, ApiRequestError } from "@/lib/client/api";
+import { uploadMissionPhoto } from "@/lib/client/upload";
 import type { ParticipantState } from "@/lib/types";
 import { Badge, Button, Card, ErrorText, Input, SectionTitle } from "@/components/ui";
 
@@ -17,6 +18,7 @@ export function HomeTab({
   const [selectedSuspect, setSelectedSuspect] = useState<string>("");
   const [confirmCapture, setConfirmCapture] = useState(false);
   const [capturing, setCapturing] = useState(false);
+  const [uploadingCapturePhoto, setUploadingCapturePhoto] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [noteText, setNoteText] = useState("");
   const [sendingNote, setSendingNote] = useState(false);
@@ -52,6 +54,26 @@ export function HomeTab({
       setErr(e instanceof ApiRequestError ? e.message : "지목 처리에 실패했어요.");
     } finally {
       setCapturing(false);
+    }
+  };
+
+  const handleCompleteCapturePhoto = async (file: File) => {
+    if (!state.pendingCapture) return;
+    setUploadingCapturePhoto(true);
+    setErr(null);
+    setFeedback(null);
+    try {
+      const photoPath = await uploadMissionPhoto(file);
+      const res = await api<{ message: string }>("/api/me/capture/complete", {
+        missionId: state.pendingCapture.missionId,
+        photoPath,
+      });
+      setFeedback(res.message);
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiRequestError || e instanceof Error ? e.message : "인증 사진 제출에 실패했어요.");
+    } finally {
+      setUploadingCapturePhoto(false);
     }
   };
 
@@ -99,6 +121,53 @@ export function HomeTab({
 
   return (
     <div className="space-y-4">
+      {/* 2단계: 정체를 알아본 비밀 마니또와 함께 인증 사진 찍어 팀 결성 */}
+      {state.pendingCapture && (
+        <Card className="border-2 border-accent bg-accent/10">
+          <SectionTitle right={<Badge tone="accent">인증샷 대기</Badge>}>
+            🎉 동역자 발견! 함께 사진 찍기
+          </SectionTitle>
+          <div className="mb-3 flex items-center gap-3">
+            <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-line bg-surface">
+              {state.pendingCapture.caughtSelfieUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={state.pendingCapture.caughtSelfieUrl}
+                  alt={state.pendingCapture.caughtName}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center text-xl">🤝</div>
+              )}
+            </div>
+            <div className="text-xs leading-relaxed text-ink">
+              <p className="font-extrabold text-accent">
+                {state.pendingCapture.caughtName}님이 나를 섬겨준 비밀 마니또입니다!
+              </p>
+              <p className="mt-0.5 text-ink-soft">
+                지금 바로 다가가 <strong>둘이 함께 인증 셀카</strong>를 찍어 올리면 한 팀(동역자)이 됩니다!
+              </p>
+            </div>
+          </div>
+          <label className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-brand px-4 text-sm font-extrabold text-white transition active:scale-[0.98]">
+            {uploadingCapturePhoto
+              ? "인증 사진 확인 중…"
+              : `📷 ${state.pendingCapture.caughtName}님과 함께 투샷 찍어 팀 결성하기`}
+            <input
+              type="file"
+              accept="image/*"
+              capture="user"
+              disabled={uploadingCapturePhoto}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleCompleteCapturePhoto(f);
+              }}
+              className="hidden"
+            />
+          </label>
+        </Card>
+      )}
+
       {/* 대기 보상 선택함 (일반/특수/우승) */}
       {state.pendingRewards.length > 0 && (
         <Card className="border-brand/40 bg-brand/5">

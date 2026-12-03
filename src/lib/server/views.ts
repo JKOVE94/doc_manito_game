@@ -215,11 +215,29 @@ export async function buildParticipantState(participantId: string): Promise<Part
     };
   });
 
-  // 내 사진 미션 뷰
+  // 내 사진 미션 뷰 (동역자 합류 인증샷은 별도 pendingCapture로 분리)
   const missionDefByCode = new Map(PHOTO_MISSIONS.map((m) => [m.code, m]));
   const myAwayPeriods = awayMap.get(me.id);
+  const pendingCaptureRow = allPhotoMissions.find(
+    (pm) => pm.participant_id === me.id && pm.status === "OPEN" && pm.mission_code.startsWith("CAPTURE_TOGETHER:"),
+  );
+  const pendingCaptureTarget = pendingCaptureRow
+    ? byId.get(pendingCaptureRow.mission_code.slice("CAPTURE_TOGETHER:".length)) ?? null
+    : null;
+  const pendingCapture =
+    pendingCaptureRow && pendingCaptureTarget
+      ? {
+          missionId: pendingCaptureRow.id,
+          caughtId: pendingCaptureTarget.id,
+          caughtName: pendingCaptureTarget.name,
+          caughtSelfieUrl: pendingCaptureTarget.selfie_path
+            ? photoUrls.get(pendingCaptureTarget.selfie_path) ?? null
+            : null,
+        }
+      : null;
+
   const photoMissions = allPhotoMissions
-    .filter((pm) => pm.participant_id === me.id)
+    .filter((pm) => pm.participant_id === me.id && !pm.mission_code.startsWith("CAPTURE_TOGETHER:"))
     .map((pm) => {
       const def = missionDefByCode.get(pm.mission_code);
       const { deadline, graceSec } = photoMissionDeadlineFor(pm, myAwayPeriods, now);
@@ -293,7 +311,9 @@ export async function buildParticipantState(participantId: string): Promise<Part
       .map((pm) => ({
         id: pm.id,
         participantName: byId.get(pm.participant_id)?.name ?? "",
-        missionTitle: missionDefByCode.get(pm.mission_code)?.title ?? pm.mission_code,
+        missionTitle: pm.mission_code.startsWith("CAPTURE_TOGETHER:")
+          ? "🤝 동역자 합류 인증샷"
+          : (missionDefByCode.get(pm.mission_code)?.title ?? pm.mission_code),
         photoUrl: photoUrls.get(pm.photo_path!) ?? "",
         aiComment: pm.ai_comment,
         submittedAt: pm.submitted_at ?? pm.opened_at,
@@ -415,6 +435,7 @@ export async function buildParticipantState(participantId: string): Promise<Part
           },
         }
       : null,
+    pendingCapture,
     radar,
     hintCards: teamHintCards,
     pendingRewards: pendingRewards.map((r) => ({

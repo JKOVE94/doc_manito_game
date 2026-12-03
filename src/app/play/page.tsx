@@ -55,6 +55,7 @@ export default function PlayPage() {
     const hasMajor = fresh.some((n) =>
       [
         "CAPTURE_SUCCESS",
+        "CAPTURE_FOUND",
         "BABYLON_SHUFFLE",
         "CAPTURE_MISS_ALERT",
         "IMMUNE_DEFENSE",
@@ -216,6 +217,7 @@ export default function PlayPage() {
           {toasts.map((n) => {
             const isMajor = [
               "CAPTURE_SUCCESS",
+              "CAPTURE_FOUND",
               "BABYLON_SHUFFLE",
               "CAPTURE_MISS_ALERT",
               "IMMUNE_DEFENSE",
