@@ -300,8 +300,43 @@ export async function buildParticipantState(participantId: string): Promise<Part
       }))
       .filter((p) => !!p.photoUrl);
 
+    // 베스트 마니또 (사진 미션 통과 수 + 익명 응원 쪽지 발송 수 최다)
+    const sentNoteRows = must(
+      await db()
+        .from("notifications")
+        .select("recipient_id")
+        .eq("session_id", session.id)
+        .eq("kind", "MANITO_NOTE_SENT"),
+      "ending count manito notes",
+    ) as { recipient_id: string | null }[];
+    const notesByPid = new Map<string, number>();
+    for (const r of sentNoteRows) {
+      if (r.recipient_id) notesByPid.set(r.recipient_id, (notesByPid.get(r.recipient_id) ?? 0) + 1);
+    }
+    const passedByPid = new Map<string, number>();
+    for (const pm of allPhotoMissions) {
+      if (pm.status === "PASSED") {
+        passedByPid.set(pm.participant_id, (passedByPid.get(pm.participant_id) ?? 0) + 1);
+      }
+    }
+    const rankedCare = all
+      .map((p) => {
+        const missionsPassed = passedByPid.get(p.id) ?? 0;
+        const notesSent = notesByPid.get(p.id) ?? 0;
+        return {
+          participantId: p.id,
+          name: p.name,
+          selfieUrl: p.selfie_path ? photoUrls.get(p.selfie_path) ?? null : null,
+          careScore: missionsPassed * 2 + notesSent,
+          missionsPassed,
+          notesSent,
+        };
+      })
+      .sort((a, b) => b.careScore - a.careScore);
+
     ending = {
       winnerTeam: teams[0] ?? null,
+      bestManito: rankedCare[0] && rankedCare[0].careScore > 0 ? rankedCare[0] : null,
       initialRing,
       teams,
       photoAlbum,
@@ -357,6 +392,7 @@ export async function buildParticipantState(participantId: string): Promise<Part
       radarDetectUntil: radarDetectActive ? me.radar_detect_until : null,
       myManitoImmuneDetected,
       missionBoostUntil: me.mission_boost_until && Date.parse(me.mission_boost_until) > now ? me.mission_boost_until : null,
+      manitoNotesSent: myNotifs.filter((n) => n.kind === "MANITO_NOTE_SENT").length,
       profileAnswers: myProfileAnswers,
     },
     readyList: all.map((p) => ({
@@ -372,6 +408,11 @@ export async function buildParticipantState(participantId: string): Promise<Part
           name: myTarget.name,
           selfieUrl: myTarget.selfie_path ? photoUrls.get(myTarget.selfie_path) ?? null : null,
           exposureHintCount,
+          careHints: {
+            food: answerMap.get(`${myTarget.id}:4`) ?? null,
+            healing: answerMap.get(`${myTarget.id}:6`) ?? null,
+            praise: answerMap.get(`${myTarget.id}:9`) ?? null,
+          },
         }
       : null,
     radar,

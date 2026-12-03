@@ -28,6 +28,16 @@ export function EndingView({ ending }: { ending: EndingData }) {
         </Card>
       )}
 
+      {ending.bestManito && (
+        <Card className="border-accent/50 bg-accent/10 text-center">
+          <p className="text-xs font-bold text-accent">💖 베스트 마니또 (최고의 섬김상)</p>
+          <h2 className="mt-1 text-2xl font-extrabold text-ink">{ending.bestManito.name}님</h2>
+          <p className="mt-1 text-xs text-ink-soft">
+            사진 미션 {ending.bestManito.missionsPassed}회 통과 · 익명 응원 쪽지 {ending.bestManito.notesSent}회 발송!
+          </p>
+        </Card>
+      )}
+
       <Card>
         <SectionTitle>🛡️ 최종 팀 순위</SectionTitle>
         <div className="space-y-2">

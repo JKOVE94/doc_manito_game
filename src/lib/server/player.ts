@@ -16,6 +16,7 @@ import {
   bump,
   getParticipant,
   getSession,
+  grantReward,
   leaderOf,
   listParticipants,
   notify,
@@ -448,5 +449,61 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     caughtName: actualManito.name,
     gameFinished,
     message: `🎉 정답! ${actualManito.name}님의 꼬리를 잡아 한 팀이 되었습니다! (힌트 ${keepIds.length}장 양도 · ${returnIds.length}장 공용 덱 반납 · ${CAPTURE_SUCCESS_COOLDOWN_MIN}분 숨고르기)`,
+  };
+}
+
+/** 내가 섬기는 친구에게 익명 응원 쪽지 발송 (최대 5회, 첫 2회 발송 시 일반 보상 선택권 지급) */
+export async function sendManitoNote(participantId: string, rawMessage: string) {
+  const text = rawMessage.trim();
+  if (!text || text.length > 150) throw badRequest("응원 쪽지는 1~150자로 입력해 주세요.");
+
+  const session = await getSession();
+  if (session.status !== "ACTIVE") throw conflict("게임 진행 중에만 응원 쪽지를 보낼 수 있어요.");
+
+  const all = await listParticipants(session.id);
+  const me = all.find((p) => p.id === participantId);
+  if (!me) throw unauthorized();
+
+  const myLeaderId = leaderOf(me);
+  const activeLinks = must(
+    await db().from("manito_links").select("*").eq("session_id", session.id).eq("status", "ACTIVE"),
+    "load links for note",
+  ) as ManitoLinkRow[];
+
+  const giveLink = activeLinks.find((l) => l.giver_id === me.id || l.giver_id === myLeaderId);
+  const target = giveLink ? all.find((p) => p.id === giveLink.receiver_id) : null;
+  if (!target) throw conflict("현재 섬기는 대상이 없어요.");
+
+  const sentRows = must(
+    await db()
+      .from("notifications")
+      .select("id")
+      .eq("session_id", session.id)
+      .eq("recipient_id", me.id)
+      .eq("kind", "MANITO_NOTE_SENT"),
+    "count sent manito notes",
+  ) as { id: string }[];
+
+  if (sentRows.length >= 5) {
+    throw conflict("익명 응원 쪽지는 게임당 최대 5회까지 보낼 수 있어요.");
+  }
+
+  // 타깃에게 익명 도착 알림 (전역 토스트 팝업!)
+  await notify(session.id, target.id, "MANITO_NOTE", `🎭 비밀 마니또의 응원 쪽지: "${text}"`);
+  // 본인 발송 기록
+  await notify(session.id, me.id, "MANITO_NOTE_SENT", `💌 ${target.name}님에게 익명 응원 쪽지를 보냈어요: "${text}"`);
+
+  const rewardGranted = sentRows.length < 2;
+  if (rewardGranted) {
+    await grantReward(session.id, me.id, "GENERAL", `마니또 응원 쪽지 보너스 (${sentRows.length + 1}/2)`);
+  }
+
+  await bump(session.id);
+  return {
+    sentCount: sentRows.length + 1,
+    rewardGranted,
+    message: rewardGranted
+      ? `💌 ${target.name}님에게 익명 응원 쪽지를 보냈어요! (보너스 보상 선택권 지급!)`
+      : `💌 ${target.name}님에게 익명 응원 쪽지를 보냈어요!`,
   };
 }

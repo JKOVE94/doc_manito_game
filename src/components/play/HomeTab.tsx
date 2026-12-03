@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { api, ApiRequestError } from "@/lib/client/api";
 import type { ParticipantState } from "@/lib/types";
-import { Badge, Button, Card, ErrorText, SectionTitle } from "@/components/ui";
+import { Badge, Button, Card, ErrorText, Input, SectionTitle } from "@/components/ui";
 
 export function HomeTab({
   state,
@@ -18,6 +18,8 @@ export function HomeTab({
   const [confirmCapture, setConfirmCapture] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
+  const [noteText, setNoteText] = useState("");
+  const [sendingNote, setSendingNote] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -74,6 +76,24 @@ export function HomeTab({
       setErr(e instanceof ApiRequestError ? e.message : "보상 수령에 실패했어요.");
     } finally {
       setClaimingId(null);
+    }
+  };
+
+  const handleSendNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!noteText.trim()) return;
+    setSendingNote(true);
+    setErr(null);
+    setFeedback(null);
+    try {
+      const res = await api<{ message: string }>("/api/me/manito-note", { message: noteText.trim() });
+      setFeedback(res.message);
+      setNoteText("");
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof ApiRequestError ? e.message : "쪽지 전송에 실패했어요.");
+    } finally {
+      setSendingNote(false);
     }
   };
 
@@ -168,10 +188,62 @@ export function HomeTab({
             <div className="min-w-0 flex-1">
               <p className="text-lg font-extrabold text-ink">{state.target.name}</p>
               <p className="text-xs text-ink-soft">
-                이 친구가 내 힌트를 3장 이상 모으면 내 꼬리를 잡을 수 있어요!
+                들키지 않게 따뜻하게 섬겨주세요! (상대가 내 힌트를 3장+ 모으면 꼬리잡기 가능)
               </p>
             </div>
           </div>
+
+          {/* 섬김용 취향 힌트 3가지 */}
+          {(state.target.careHints.food || state.target.careHints.healing || state.target.careHints.praise) && (
+            <div className="mt-3 grid grid-cols-1 gap-1.5 rounded-xl bg-surface-2 p-2.5 text-xs">
+              {state.target.careHints.food && (
+                <p className="text-ink-soft">
+                  🍽️ 최애 음식·음료: <strong className="text-ink">{state.target.careHints.food}</strong>
+                </p>
+              )}
+              {state.target.careHints.healing && (
+                <p className="text-ink-soft">
+                  🌿 힐링 방법: <strong className="text-ink">{state.target.careHints.healing}</strong>
+                </p>
+              )}
+              {state.target.careHints.praise && (
+                <p className="text-ink-soft">
+                  🎵 좋아하는 찬양: <strong className="text-ink">{state.target.careHints.praise}</strong>
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* 익명 응원 쪽지 보내기 */}
+          <form onSubmit={handleSendNote} className="mt-3 space-y-1.5 border-t border-line pt-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-ink">💌 비밀 마니또 익명 응원 쪽지</span>
+              <span className="text-[11px] text-ink-soft">
+                {state.me.manitoNotesSent}/5회 {state.me.manitoNotesSent < 2 ? "· 첫 2회 보상!" : ""}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Input
+                value={noteText}
+                onChange={(e) => setNoteText(e.target.value)}
+                maxLength={150}
+                disabled={state.me.manitoNotesSent >= 5}
+                className="min-w-0 flex-1 text-xs"
+                placeholder="말투 숨기고 따뜻한 응원 한마디를 보내보세요!"
+              />
+              <Button
+                type="submit"
+                iconOnly
+                aria-label="익명 응원 쪽지 전송"
+                loading={sendingNote}
+                disabled={state.me.manitoNotesSent >= 5 || !noteText.trim()}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="h-5 w-5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
+                </svg>
+              </Button>
+            </div>
+          </form>
 
           {/* 활성 버프 배지 */}
           <div className="mt-3 flex flex-wrap gap-1.5">

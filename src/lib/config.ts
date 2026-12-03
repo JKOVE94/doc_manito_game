@@ -69,117 +69,119 @@ export const PROFILE_QUESTIONS: ProfileQuestionDef[] = [
 export const HINT_QUESTION_INDICES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
 /**
- * 사진 미션 풀 (16종 — 개인별 랜덤 배정, 위장 효과 극대화)
- * - 10종: 내 타깃 포함 (기준 셀카 대조, 3~4인 단체·배경 셀카 중심)
- * - 6종: 타깃 무관 연막·추억 기록
+ * 사진 미션 풀 (16종 — 개인별 랜덤 배정, 정체 노출 최소화 + 마니또 섬김 + Gemini Vision 친화 판정)
+ * - 6종: 간접 섬김 & 멀리서 응원 (타깃 가까이 안 가도 OK! 물건·쪽지·먼 거리 촬영)
+ * - 4종: 다인원 단체 위장 (타깃 포함 4인+ 단체/배경 셀카)
+ * - 6종: 임의의 사람 / 전원 기록 연막 (타깃 무관)
  */
 export const PHOTO_MISSIONS: PhotoMissionDef[] = [
-  // 타깃 포함 10종
+  // 1) 간접 섬김 & 멀리서 응원 (6종 — 정체 노출 최소화!)
+  {
+    code: "CARE_HANDWRITTEN_NOTE",
+    title: "손글씨 응원 쪽지",
+    description: "내가 섬기는 친구를 위한 짧은 응원·축복 메시지를 종이에 손글씨로 적어 사진으로 인증하세요!",
+    requiresTarget: false,
+    aiCriteria: "종이나 메모지(또는 화면)에 따뜻한 응원·축복 문구가 적힌 실제 사진인지 확인하세요.",
+  },
+  {
+    code: "CARE_SNACK_PREP",
+    title: "몰래 간식·음료 챙기기",
+    description: "내가 섬기는 친구가 좋아하는 간식이나 음료를 챙겨 건네기 전(또는 자리에 두며) 인증샷을 남겨주세요!",
+    requiresTarget: false,
+    aiCriteria: "간식, 음료, 컵, 또는 작은 선물이 담긴 실제 현장 사진인지 확인하세요.",
+  },
+  {
+    code: "CARE_FAR_CANDID",
+    title: "멀리서 몰래 응원 컷",
+    description: "들키지 않게 멀리서(옆모습·뒷모습·단체 속 OK) 내가 섬기는 친구가 담긴 자연스러운 순간을 찍어주세요!",
+    requiresTarget: true,
+    aiCriteria: "멀리서 찍었거나 옆모습/뒷모습이어도 좋습니다. 기준 인물 B와 비슷한 복장·헤어이거나 모임 현장의 자연스러운 인물 사진이면 너그럽게 통과시켜 주세요.",
+  },
+  {
+    code: "CARE_BG_SELFIE",
+    title: "배경 셀카 위장샷",
+    description: "내 셀카를 찍는 척하며 먼 배경에 내가 섬기는 친구가 살짝 나오게 찍어보세요!",
+    requiresTarget: true,
+    aiCriteria: "앞쪽에 사람이 셀카를 찍고 있고 배경에 다른 사람(들)이 자연스럽게 함께 찍혀 있으면 너그럽게 통과시켜 주세요.",
+  },
+  {
+    code: "CARE_PRAYER_PLACE",
+    title: "축복의 한 컷",
+    description: "내가 섬기는 친구를 위해 잠시 기도한 뒤, 현장의 따뜻한 공간이나 소품을 사진으로 남겨주세요.",
+    requiresTarget: false,
+    aiCriteria: "빈 화면이 아닌, 모임 공간·소품·손·풍경 등이 담긴 실제 사진인지 확인하세요.",
+  },
+  {
+    code: "CARE_SECRET_HELPER",
+    title: "티 안 나게 섬기기",
+    description: "자리 정리, 물 떠다주기, 쓰레기 치우기 등 작은 섬김을 실천하고 그 흔적을 사진으로 인증하세요!",
+    requiresTarget: false,
+    aiCriteria: "테이블, 컵, 물, 정리된 공간 등 현장에서 찍은 실제 일상 사진이면 너그럽게 통과시켜 주세요.",
+  },
+  // 2) 다인원 단체 위장 (4종 — 여럿이 함께 찍어 정체 위장!)
   {
     code: "TARGET_GROUP_4",
     title: "우리 조(?) 단체샷",
-    description: "내가 섬기는 친구를 포함해 4명 이상이 함께 웃으며 찍은 사진!",
+    description: "내가 섬기는 친구를 포함해 4명 이상이 함께 웃으며 찍은 단체 사진!",
     requiresTarget: true,
-    aiCriteria: "사진 속에 기준 인물 B(타깃)가 포함되어 있고, 전체 인원이 4명 이상 함께 찍혔는지 확인하세요.",
-  },
-  {
-    code: "TARGET_CANDID_TALK",
-    title: "자연스러운 대화 컷",
-    description: "내가 섬기는 친구가 누군가와 대화하거나 웃는 자연스러운 순간을 포착하세요.",
-    requiresTarget: true,
-    aiCriteria: "사진 속에 기준 인물 B(타깃)가 자연스럽게 등장하는지 확인하세요(정면이 아니어도 복장·헤어로 유사하면 통과).",
+    aiCriteria: "3~4명 이상의 사람들이 함께 즐겁게 찍힌 단체 사진이면 너그럽게 통과시켜 주세요.",
   },
   {
     code: "TARGET_CHEERS",
-    title: "건배 인증샷",
+    title: "다 같이 건배 컷",
     description: "내가 섬기는 친구를 포함해 3명 이상이 음료·컵을 들고 건배하는 순간!",
     requiresTarget: true,
-    aiCriteria: "사진 속에 기준 인물 B(타깃)가 포함되고, 컵/음료로 건배하거나 들고 있는 모습이 3명 이상인지 확인하세요.",
+    aiCriteria: "여러 명이 컵이나 음료를 들고 건배하거나 함께 있는 사진이면 너그럽게 통과시켜 주세요.",
   },
   {
     code: "TARGET_V_RELAY",
-    title: "브이(V) 릴레이",
+    title: "단체 브이(V) 릴레이",
     description: "내가 섬기는 친구를 포함해 3명 이상이 함께 브이(V) 포즈로 찰칵!",
     requiresTarget: true,
-    aiCriteria: "사진 속에 기준 인물 B(타깃)가 포함되고, 3명 이상이 브이(V) 손동작을 하고 있는지 확인하세요.",
+    aiCriteria: "여러 명이 브이(V) 포즈를 취하고 있는 사진이면 너그럽게 통과시켜 주세요.",
   },
   {
     code: "TARGET_HEART",
-    title: "손하트 챌린지",
+    title: "단체 손하트 챌린지",
     description: "내가 섬기는 친구를 포함해 3명 이상이 함께 손하트 포즈!",
     requiresTarget: true,
-    aiCriteria: "사진 속에 기준 인물 B(타깃)가 포함되고, 3명 이상이 손하트(또는 하트) 포즈를 하고 있는지 확인하세요.",
+    aiCriteria: "여러 명이 하트(손하트/큰 하트) 포즈를 취하고 있는 사진이면 너그럽게 통과시켜 주세요.",
   },
-  {
-    code: "TARGET_BG_SELFIE",
-    title: "배경 셀카 위장샷",
-    description: "내 셀카를 찍는 척하며 배경에 내가 섬기는 친구가 자연스럽게 나오게 찍으세요!",
-    requiresTarget: true,
-    aiCriteria: "앞쪽에 기준 인물 A(제출자)가 나오고, 배경이나 옆쪽에 기준 인물 B(타깃)가 자연스럽게 함께 찍혔는지 확인하세요.",
-  },
-  {
-    code: "TARGET_POINT_SAME",
-    title: "같은 방향 보기",
-    description: "내가 섬기는 친구를 포함해 3명 이상이 같은 방향을 가리키거나 바라보며 찰칵!",
-    requiresTarget: true,
-    aiCriteria: "사진 속에 기준 인물 B(타깃)가 포함되고, 3명 이상이 같은 방향을 가리키거나 바라보는 포즈인지 확인하세요.",
-  },
-  {
-    code: "TARGET_THUMBS_UP",
-    title: "엄지척 응원샷",
-    description: "내가 섬기는 친구를 포함해 2~4명이 엄지척(👍) 포즈로 인증!",
-    requiresTarget: true,
-    aiCriteria: "사진 속에 기준 인물 B(타깃)가 포함되고, 2명 이상이 엄지척 포즈를 하고 있는지 확인하세요.",
-  },
-  {
-    code: "TARGET_SNACK",
-    title: "간식·음식 함께 컷",
-    description: "내가 섬기는 친구가 테이블의 음식이나 간식과 함께 자연스럽게 나온 사진!",
-    requiresTarget: true,
-    aiCriteria: "사진 속에 기준 인물 B(타깃)와 음식/음료/간식이 함께 찍혀 있는지 확인하세요.",
-  },
-  {
-    code: "TARGET_FUNNY_POSE",
-    title: "익살 포즈 단체샷",
-    description: "내가 섬기는 친구를 포함해 3명 이상이 재미있는 표정·포즈로 찰칵!",
-    requiresTarget: true,
-    aiCriteria: "사진 속에 기준 인물 B(타깃)가 포함되고, 3명 이상이 밝거나 재미있는 표정/포즈를 취했는지 확인하세요.",
-  },
-  // 타깃 무관 연막·기록 6종
+  // 3) 임의의 사람 / 전원 기록 연막 (6종 — 타깃 무관)
   {
     code: "DECOY_ANY_3",
     title: "아무나 3명과 셀카",
-    description: "누구든 OK! 나를 포함해 3명 이상이 함께 환하게 찍은 셀카.",
+    description: "누구든 OK! 나를 포함해 임의의 3명 이상이 함께 환하게 찍은 셀카.",
     requiresTarget: false,
-    aiCriteria: "기준 인물 A(제출자)를 포함해 3명 이상이 함께 찍힌 사진인지 확인하세요.",
+    aiCriteria: "3명 이상이 함께 찍힌 즐거운 사진인지 확인하세요.",
   },
   {
     code: "DECOY_BEST_SMILE",
     title: "오늘의 베스트 미소",
     description: "본인이 가장 환하게 웃고 있는 셀카를 남겨주세요!",
     requiresTarget: false,
-    aiCriteria: "기준 인물 A(제출자)가 웃고 있는 셀카인지 확인하세요.",
+    aiCriteria: "사람이 웃고 있는 셀카 사진인지 확인하세요.",
   },
   {
     code: "DECOY_FOOD_RECORD",
     title: "오늘의 간식·음료 기록",
-    description: "지금 즐기고 있는 음식 또는 음료와 함께 본인 인증샷!",
+    description: "지금 즐기고 있는 음식 또는 음료와 함께 인증샷!",
     requiresTarget: false,
-    aiCriteria: "실제 음식 또는 음료와 사람(또는 손)이 함께 찍힌 정상적인 사진인지 확인하세요.",
+    aiCriteria: "음식 또는 음료가 담긴 실제 사진인지 확인하세요.",
   },
   {
     code: "DECOY_COLOR_ITEM",
     title: "포인트 색깔 찾기",
     description: "현장에서 눈에 띄는 컬러 소품을 들고 아무나 1명과 함께 찰칵!",
     requiresTarget: false,
-    aiCriteria: "2명 이상이 소품/물건을 들거나 함께 찍은 정상적인 현장 사진인지 확인하세요.",
+    aiCriteria: "사람이나 소품이 담긴 실제 현장 사진인지 확인하세요.",
   },
   {
     code: "DECOY_HIGH_FIVE",
-    title: "하이파이브 순간",
-    description: "아무나 1명과 하이파이브 또는 주먹 인사하는 순간을 찍어주세요!",
+    title: "아무나 하이파이브!",
+    description: "임의의 참가자 1명과 하이파이브 또는 주먹 인사하는 순간을 찍어주세요!",
     requiresTarget: false,
-    aiCriteria: "2명 이상이 하이파이브, 주먹 인사, 또는 손을 맞대고 있는 사진인지 확인하세요.",
+    aiCriteria: "두 사람 이상이 손을 맞대거나 주먹 인사, 함께 포즈를 취한 사진인지 확인하세요.",
   },
   {
     code: "DECOY_VIBE_SHOT",

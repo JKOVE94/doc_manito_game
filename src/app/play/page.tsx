@@ -51,9 +51,15 @@ export default function PlayPage() {
     for (const n of fresh) seenNotifIdsRef.current.add(n.id);
 
     const hasMajor = fresh.some((n) =>
-      ["CAPTURE_SUCCESS", "BABYLON_SHUFFLE", "CAPTURE_MISS_ALERT", "IMMUNE_DEFENSE", "JS_REVELATION", "GAME_FINISHED"].includes(
-        n.kind,
-      ),
+      [
+        "CAPTURE_SUCCESS",
+        "BABYLON_SHUFFLE",
+        "CAPTURE_MISS_ALERT",
+        "IMMUNE_DEFENSE",
+        "JS_REVELATION",
+        "GAME_FINISHED",
+        "MANITO_NOTE",
+      ].includes(n.kind),
     );
     if (hasMajor) vibrateDevice([120, 60, 120]);
 
@@ -204,6 +210,7 @@ export default function PlayPage() {
               "IMMUNE_DEFENSE",
               "JS_REVELATION",
               "GAME_FINISHED",
+              "MANITO_NOTE",
             ].includes(n.kind);
             return (
               <div

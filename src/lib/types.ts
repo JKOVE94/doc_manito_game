@@ -98,6 +98,12 @@ export interface TargetView {
   selfieUrl: string | null;
   /** 내 타깃이 보유한 나에 대한 힌트 수 (구름기둥 사용 시 null) */
   exposureHintCount: number | null;
+  /** 마니또 섬김용 취향 정보 (좋아하는 음식/음료, 힐링법, 좋아하는 찬양) */
+  careHints: {
+    food: string | null;
+    healing: string | null;
+    praise: string | null;
+  };
 }
 
 export interface RadarEntryView {
@@ -218,6 +224,14 @@ export interface EndingView {
     leaderId: string;
     leaderName: string;
     members: { id: string; name: string; selfieUrl: string | null }[];
+  } | null;
+  bestManito: {
+    participantId: string;
+    name: string;
+    selfieUrl: string | null;
+    careScore: number;
+    missionsPassed: number;
+    notesSent: number;
   } | null;
   initialRing: Array<{
     position: number;
@@ -406,6 +420,7 @@ export interface ParticipantState {
     radarDetectUntil: string | null;
     myManitoImmuneDetected: boolean | null; // 불기둥 활성 시에만 boolean
     missionBoostUntil: string | null;
+    manitoNotesSent: number;
     profileAnswers: Record<number, string>;
   };
   readyList: Array<{ id: string; name: string; selfieUrl: string | null; isReady: boolean; isHost: boolean }>;
