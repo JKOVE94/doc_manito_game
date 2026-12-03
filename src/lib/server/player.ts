@@ -173,7 +173,7 @@ export async function setReady(participantId: string, ready: boolean) {
 /**
  * 꼬리잡기 지목(검거) 시도:
  * - 내 팀이 보유한 내 비밀 마니또 힌트가 (3 + required_hints_delta)개 이상이어야 가능
- * - 오답/면역 시 지수 쿨타임 (10 → 20 → 40분...) + 내 비밀 마니또에게 알림 (겨자씨 방패 시 차단)
+ * - 오답/면역 시 선형 쿨타임 (1 → 2 → 3 → 4분...) + 내 비밀 마니또에게 알림 (겨자씨 방패 시 차단)
  * - 성공 시: 잡힌 팀의 모든 힌트 카드 + 미수령 보상 + 미사용 아이템 전량 양도, 한 팀 결성, 고리 재연결
  */
 export async function attemptCapture(participantId: string, guessedId: string) {
@@ -230,7 +230,7 @@ export async function attemptCapture(participantId: string, guessedId: string) {
 
   if (!isCorrect || isImmune) {
     const nextFail = me.fail_count + 1;
-    const cooldownMin = CAPTURE_BASE_COOLDOWN_MIN * 2 ** (nextFail - 1) + me.extra_cooldown_penalty_min;
+    const cooldownMin = CAPTURE_BASE_COOLDOWN_MIN * nextFail + me.extra_cooldown_penalty_min;
     const cooldownUntil = new Date(now + cooldownMin * 60_000).toISOString();
 
     must(

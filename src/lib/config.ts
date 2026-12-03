@@ -17,8 +17,8 @@ export const CAPTURE_KEEP_RATIO = 0.5;
 /** 꼬리잡기 성공 후 연쇄 검거 방지 숨고르기 쿨타임(분) */
 export const CAPTURE_SUCCESS_COOLDOWN_MIN = 3;
 
-/** 꼬리잡기 오답 지수 쿨타임 기본값(분): 10 → 20 → 40 → 80... */
-export const CAPTURE_BASE_COOLDOWN_MIN = 10;
+/** 꼬리잡기 오답 선형 쿨타임 증가 단위(분): 1 → 2 → 3 → 4 → 5... */
+export const CAPTURE_BASE_COOLDOWN_MIN = 1;
 
 /** AI 질문 기본 횟수 & 모델 설정 */
 export const AI_BASE_CREDITS = 3;
@@ -314,8 +314,8 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     grade: "N",
     emoji: "🪨",
     name: "다윗의 물맷돌",
-    category: "쿨타임",
-    description: "현재 걸려 있는 내 꼬리잡기 오답 쿨타임 10분 단축 (10분 미만이면 즉시 해제).",
+    category: "페널티 초기화",
+    description: "현재 걸린 꼬리잡기 쿨타임 즉시 해제 + 누적 오답 페널티(1→2→3분…)를 0회로 완전 초기화!",
     maxStock: 5,
   },
   PILLAR_OF_FIRE: {

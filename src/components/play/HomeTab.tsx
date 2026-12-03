@@ -409,7 +409,7 @@ export function HomeTab({
           </div>
         </form>
         <p className="mb-3 text-xs text-ink-soft">
-          나를 섬기는 비밀 마니또를 맞히면 상대의 모든 힌트와 보상이 양도되고 한 팀이 됩니다! 오답 시 10→20→40분 쿨타임이 걸려요.
+          나를 섬기는 비밀 마니또를 맞히고 함께 인증샷을 찍으면 한 팀이 됩니다! 오답 시 1→2→3분씩 쿨타임이 늘어나요.
         </p>
 
         {cooldownLeftSec > 0 ? (

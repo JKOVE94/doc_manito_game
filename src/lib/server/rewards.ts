@@ -411,11 +411,18 @@ export async function useItem(
     }
 
     case "DAVID_SLING": {
-      const cur = me.guess_cooldown_until ? Date.parse(me.guess_cooldown_until) : 0;
-      const reduced = cur - 10 * 60_000;
-      const nextUntil = reduced > now ? new Date(reduced).toISOString() : null;
-      must(await db().from("participants").update({ guess_cooldown_until: nextUntil }).eq("id", me.id), "david sling");
-      message = nextUntil ? "🪨 다윗의 물맷돌! 꼬리잡기 쿨타임이 10분 단축되었습니다!" : "🪨 다윗의 물맷돌! 꼬리잡기 쿨타임이 즉시 해제되었습니다!";
+      must(
+        await db()
+          .from("participants")
+          .update({
+            guess_cooldown_until: null,
+            fail_count: 0,
+            extra_cooldown_penalty_min: 0,
+          })
+          .eq("id", me.id),
+        "david sling",
+      );
+      message = "🪨 다윗의 물맷돌! 꼬리잡기 쿨타임과 누적 오답 페널티가 완전히 초기화되었습니다!";
       break;
     }
 
