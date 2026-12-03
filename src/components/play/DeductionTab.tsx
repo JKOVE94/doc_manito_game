@@ -279,12 +279,11 @@ export function DeductionTab({
         <SectionTitle right={<Badge tone="brand">남은 질문권 {state.me.aiCredits}회</Badge>}>
           🤖 AI 추리 질문 (모호·범위형)
         </SectionTitle>
-        <div className="mb-3 grid grid-cols-3 gap-1.5">
+        <div className="mb-3 grid grid-cols-2 gap-1.5">
           {(
             [
-              ["DEDUCTION", "정체 추리"],
-              ["COMPARE", "용의자 비교"],
-              ["DEFENSE", "방어 방향"],
+              ["DEDUCTION", "🔎 정체 추리"],
+              ["COMPARE", "⚖️ 용의자 비교"],
             ] as const
           ).map(([m, label]) => (
             <button
