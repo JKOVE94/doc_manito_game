@@ -284,6 +284,7 @@ export default function PlayPage() {
               <DeductionTab
                 state={state}
                 refresh={refresh}
+                nowMs={nowMs}
                 onStartTradeWith={(pid) => {
                   setTradePartnerId(pid);
                   setTab("TRADE");

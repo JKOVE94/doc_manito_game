@@ -20,8 +20,9 @@ export const CAPTURE_SUCCESS_COOLDOWN_MIN = 3;
 /** 꼬리잡기 오답 선형 쿨타임 증가 단위(분): 1 → 2 → 3 → 4 → 5... */
 export const CAPTURE_BASE_COOLDOWN_MIN = 1;
 
-/** AI 질문 기본 횟수 & 모델 설정 */
-export const AI_BASE_CREDITS = 3;
+/** AI 질문 기본 쿨타임(초) & 즉시 통과권 기본값 & 모델 설정 */
+export const AI_COOLDOWN_SEC = 120;
+export const AI_BASE_CREDITS = 1;
 export const AI_MAX_QUESTION_LENGTH = 120;
 export const GEMINI_DEFAULT_MODEL = "gemini-3.5-flash";
 
@@ -297,7 +298,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     emoji: "📜",
     name: "만나와 메추라기",
     category: "AI",
-    description: "AI 질문권 +1 즉시 충전.",
+    description: "AI 질문 쿨타임 즉시 통과권 +1 (쿨타임 중에도 기다리지 않고 바로 질문 가능!).",
     maxStock: 5,
   },
   TALENT_BONUS: {

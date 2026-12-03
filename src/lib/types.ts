@@ -412,6 +412,8 @@ export interface ParticipantState {
     teamLeaderId: string | null;
     teamMembers: TeamMemberBrief[];
     aiCredits: number;
+    aiCooldownUntil: string | null;
+    canCapture: boolean;
     myManitoHintCount: number;
     requiredHintsToCapture: number;
     guessCooldownUntil: string | null;

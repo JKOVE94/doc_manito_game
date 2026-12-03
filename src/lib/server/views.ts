@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  AI_COOLDOWN_SEC,
   CAPTURE_MAX_REQUIRED_HINTS,
   CAPTURE_REQUIRED_HINTS,
   ITEMS_CATALOG,
@@ -162,19 +163,18 @@ export async function buildParticipantState(participantId: string): Promise<Part
     ).length;
   }
 
-  // 전체 유저 리스트 레이더 (총 힌트 수 + 내 마니또 힌트 보유 수)
+  // 전체 유저 리스트 레이더 (총 힌트 수만 표기 — 내 마니또 힌트 수는 유추 방지를 위해 미노출)
   const radar = all
     .filter((p) => p.id !== me.id)
     .map((p) => {
       const isCloaked = !!p.cloaked_until && Date.parse(p.cloaked_until) > now;
       const pCards = allCards.filter((c) => c.owner_id === p.id);
-      const myManitoCnt = myManito ? pCards.filter((c) => c.subject_id === myManito.id).length : 0;
       return {
         id: p.id,
         name: p.name,
         selfieUrl: p.selfie_path ? photoUrls.get(p.selfie_path) ?? null : null,
         totalHintCount: isCloaked ? null : pCards.length,
-        myManitoHintCount: isCloaked ? null : myManitoCnt,
+        myManitoHintCount: null,
         isTeamMate: myTeamIds.includes(p.id),
         isAway: awaySince(awayMap.get(p.id)) !== null,
       };
@@ -364,6 +364,15 @@ export async function buildParticipantState(participantId: string): Promise<Part
   const myManitoImmuneDetected =
     radarDetectActive && myManito ? !!myManito.immune_until && Date.parse(myManito.immune_until) > now : null;
 
+  const requiredHintsToCapture = Math.max(
+    1,
+    Math.min(CAPTURE_MAX_REQUIRED_HINTS, CAPTURE_REQUIRED_HINTS + (myTeamIds.length - 1)) + me.required_hints_delta,
+  );
+  const canCapture = myManitoHintCount >= requiredHintsToCapture;
+  const lastAiTs = myAi[0]?.created_at ? Date.parse(myAi[0].created_at) : 0;
+  const aiCooldownMs = lastAiTs + AI_COOLDOWN_SEC * 1000;
+  const aiCooldownUntil = aiCooldownMs > now ? new Date(aiCooldownMs).toISOString() : null;
+
   return {
     serverNow: new Date(now).toISOString(),
     session: {
@@ -393,11 +402,10 @@ export async function buildParticipantState(participantId: string): Promise<Part
         };
       }),
       aiCredits: me.ai_credits,
-      myManitoHintCount,
-      requiredHintsToCapture: Math.max(
-        1,
-        Math.min(CAPTURE_MAX_REQUIRED_HINTS, CAPTURE_REQUIRED_HINTS + (myTeamIds.length - 1)) + me.required_hints_delta,
-      ),
+      aiCooldownUntil,
+      canCapture,
+      myManitoHintCount: 0,
+      requiredHintsToCapture,
       guessCooldownUntil: me.guess_cooldown_until && Date.parse(me.guess_cooldown_until) > now ? me.guess_cooldown_until : null,
       immuneUntil: me.immune_until && Date.parse(me.immune_until) > now ? me.immune_until : null,
       cloakedUntil: me.cloaked_until && Date.parse(me.cloaked_until) > now ? me.cloaked_until : null,

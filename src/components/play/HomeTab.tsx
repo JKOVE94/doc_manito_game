@@ -5,6 +5,8 @@ import { api, ApiRequestError } from "@/lib/client/api";
 import { uploadMissionPhoto } from "@/lib/client/upload";
 import type { ParticipantState } from "@/lib/types";
 import { Badge, Button, Card, ErrorText, Input, SectionTitle } from "@/components/ui";
+import { FoldableCard } from "@/components/ui/FoldableCard";
+import { ItemInventoryCard } from "./ItemInventoryCard";
 
 export function HomeTab({
   state,
@@ -34,8 +36,7 @@ export function HomeTab({
     ? Math.max(0, Math.ceil((Date.parse(state.me.immuneUntil) - nowMs) / 60_000))
     : 0;
 
-  const canAttemptCapture =
-    state.me.myManitoHintCount >= state.me.requiredHintsToCapture && cooldownLeftSec === 0;
+  const canAttemptCapture = state.me.canCapture && cooldownLeftSec === 0;
 
   const candidates = state.radar.filter((r) => !r.isTeamMate);
 
@@ -257,20 +258,32 @@ export function HomeTab({
       )}
       <ErrorText message={err} />
 
-      {/* 내가 섬기는 친구 + 상시 노출도 */}
+      {/* 내가 섬기는 친구 + 상시 노출도 (접기/펼치기) */}
       {state.target && (
-        <Card>
-          <SectionTitle
-            right={
-              state.target.exposureHintCount !== null ? (
-                <Badge tone={state.target.exposureHintCount >= 3 ? "danger" : "warn"}>
-                  ⚠️ 내 힌트 {state.target.exposureHintCount}장 노출
-                </Badge>
-              ) : null
-            }
-          >
-            🤝 내가 섬기는 친구
-          </SectionTitle>
+        <FoldableCard
+          title={`🤝 ${state.target.name}`}
+          badge={
+            state.target.exposureHintCount !== null ? (
+              <Badge tone={state.target.exposureHintCount >= 3 ? "danger" : "warn"}>
+                내 힌트 {state.target.exposureHintCount}장 노출
+              </Badge>
+            ) : undefined
+          }
+          summary={
+            <div className="space-y-1.5">
+              <p className="text-ink-soft">
+                내가 섬기는 친구 · 들키지 않게 따뜻하게 챙겨주세요!
+              </p>
+              {(immuneLeftMin > 0 || state.me.cloakedUntil || state.me.missionBoostUntil) && (
+                <div className="flex flex-wrap gap-1">
+                  {immuneLeftMin > 0 && <Badge tone="accent">🕊️ 면역 {immuneLeftMin}분</Badge>}
+                  {state.me.cloakedUntil && <Badge tone="brand">☁️ 위장</Badge>}
+                  {state.me.missionBoostUntil && <Badge tone="warn">🎺 부스터</Badge>}
+                </div>
+              )}
+            </div>
+          }
+        >
           <div className="flex items-center gap-3">
             <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-line bg-surface-2">
               {state.target.selfieUrl ? (
@@ -283,7 +296,7 @@ export function HomeTab({
             <div className="min-w-0 flex-1">
               <p className="text-lg font-extrabold text-ink">{state.target.name}</p>
               <p className="text-xs text-ink-soft">
-                들키지 않게 따뜻하게 섬겨주세요! (상대가 내 힌트를 3장+ 모으면 꼬리잡기 가능)
+                들키지 않게 따뜻하게 섬겨주세요!
               </p>
             </div>
           </div>
@@ -351,39 +364,37 @@ export function HomeTab({
             )}
             {state.me.missionBoostUntil && <Badge tone="warn">🎺 축복의 나팔 부스터 중</Badge>}
           </div>
-        </Card>
+        </FoldableCard>
       )}
 
-      {/* 내 팀 현황 */}
-      <Card>
-        <SectionTitle right={<Badge tone="brand">{state.me.teamMembers.length}명</Badge>}>
-          🛡️ 내 팀 현황
-        </SectionTitle>
-        <div className="flex flex-wrap gap-2">
-          {state.me.teamMembers.map((m) => (
-            <div
-              key={m.id}
-              className="flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 py-1 text-xs font-semibold"
-            >
-              <span>{m.isLeader ? "👑" : "🤝"}</span>
-              <span>{m.name}</span>
-            </div>
-          ))}
-        </div>
-      </Card>
-
-      {/* 꼬리잡기 지목 카드 */}
-      <Card>
-        <SectionTitle
-          right={
-            <Badge tone={state.me.myManitoHintCount >= state.me.requiredHintsToCapture ? "accent" : "neutral"}>
-              내 마니또 힌트 {state.me.myManitoHintCount} / {state.me.requiredHintsToCapture}
+      {/* 꼬리잡기 지목 카드 (접기/펼치기 — 내 마니또 힌트 개수 비공개) */}
+      <FoldableCard
+        title="🎯 꼬리잡기 (내 비밀 마니또)"
+        badge={
+          cooldownLeftSec > 0 ? (
+            <Badge tone="danger">
+              ⏳ {Math.floor(cooldownLeftSec / 60)}:{String(cooldownLeftSec % 60).padStart(2, "0")}
             </Badge>
-          }
-        >
-          🎯 꼬리잡기 (내 비밀 마니또)
-        </SectionTitle>
-
+          ) : state.me.canCapture ? (
+            <Badge tone="accent">🔓 지목 가능!</Badge>
+          ) : (
+            <Badge tone="neutral">🔒 힌트 수집 중</Badge>
+          )
+        }
+        summary={
+          cooldownLeftSec > 0 ? (
+            <span className="font-semibold text-danger">
+              오답 쿨타임 {Math.floor(cooldownLeftSec / 60)}분 {cooldownLeftSec % 60}초 남음 · 펼쳐서 비밀 마니또에게 메시지 보내기
+            </span>
+          ) : state.me.canCapture ? (
+            <span className="font-semibold text-accent">
+              힌트 조건 달성! 펼쳐서 내 비밀 마니또를 지목해 보세요!
+            </span>
+          ) : (
+            <span>내 비밀 마니또에게 메시지를 보내거나 힌트가 모이면 지목할 수 있어요.</span>
+          )
+        }
+      >
         {/* 나를 섬기는 비밀 마니또에게 메시지 보내기 */}
         <form onSubmit={handleSendToManito} className="mb-3 space-y-1.5 border-b border-line pb-3">
           <p className="text-xs font-bold text-ink">🎭 나를 섬기는 비밀 마니또에게 메시지 보내기</p>
@@ -418,8 +429,7 @@ export function HomeTab({
           </div>
         ) : !canAttemptCapture ? (
           <div className="rounded-xl bg-surface-2 p-3 text-center text-xs font-medium text-ink-soft">
-            가챠나 1:1 교환으로 내 비밀 마니또 힌트를{" "}
-            <strong className="text-ink">{state.me.requiredHintsToCapture}개 이상</strong> 모으면 지목할 수 있어요!
+            가챠나 1:1 교환으로 내 비밀 마니또 힌트를 충분히 모으면 지목 버튼이 자동으로 열려요!
           </div>
         ) : (
           <div className="space-y-3">
@@ -468,12 +478,45 @@ export function HomeTab({
             )}
           </div>
         )}
-      </Card>
+      </FoldableCard>
 
-      {/* 최근 알림 */}
+      {/* 성경 테마 아이템 인벤토리 (홈으로 이동 + 접기/펼치기) */}
+      <ItemInventoryCard state={state} refresh={refresh} />
+
+      {/* 내 팀 현황 (접기/펼치기) */}
+      <FoldableCard
+        title="🛡️ 내 팀 현황"
+        badge={<Badge tone="brand">{state.me.teamMembers.length}명</Badge>}
+        summary={
+          <div className="flex flex-wrap gap-1.5">
+            {state.me.teamMembers.map((m) => (
+              <span key={m.id} className="font-semibold text-ink">
+                {m.isLeader ? "👑" : "🤝"} {m.name}
+              </span>
+            ))}
+          </div>
+        }
+      >
+        <div className="flex flex-wrap gap-2">
+          {state.me.teamMembers.map((m) => (
+            <div
+              key={m.id}
+              className="flex items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 py-1 text-xs font-semibold"
+            >
+              <span>{m.isLeader ? "👑" : "🤝"}</span>
+              <span>{m.name}</span>
+            </div>
+          ))}
+        </div>
+      </FoldableCard>
+
+      {/* 최근 알림 (접기/펼치기) */}
       {state.notifications.length > 0 && (
-        <Card>
-          <SectionTitle>🔔 최근 소식</SectionTitle>
+        <FoldableCard
+          title="🔔 최근 소식"
+          badge={<Badge>{state.notifications.length}건</Badge>}
+          summary={<p className="truncate text-ink">{state.notifications[0]?.message}</p>}
+        >
           <div className="space-y-2">
             {state.notifications.slice(0, 8).map((n) => (
               <div key={n.id} className="rounded-xl bg-surface-2 px-3 py-2 text-xs text-ink">
@@ -481,7 +524,7 @@ export function HomeTab({
               </div>
             ))}
           </div>
-        </Card>
+        </FoldableCard>
       )}
     </div>
   );

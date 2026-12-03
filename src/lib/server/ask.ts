@@ -1,5 +1,5 @@
 import "server-only";
-import { AI_MAX_QUESTION_LENGTH, PROFILE_QUESTIONS } from "@/lib/config";
+import { AI_COOLDOWN_SEC, AI_MAX_QUESTION_LENGTH, PROFILE_QUESTIONS } from "@/lib/config";
 import type { AiMode, AiVerdict } from "@/lib/types";
 import { badRequest, conflict, unauthorized } from "./http";
 import { generateJson } from "./gemini";
@@ -37,7 +37,30 @@ export async function askAi(
   const all = await listParticipants(session.id);
   const me = all.find((p) => p.id === participantId);
   if (!me) throw unauthorized();
-  if (me.ai_credits <= 0) throw conflict("남은 AI 질문권이 없어요. 아이템(만나와 메추라기)으로 충전해 보세요!");
+
+  // 쿨타임 체크 (무제한 질문 + 2분 쿨타임; 즉시 통과권 보유 시 쿨타임 중에도 바로 질문 가능)
+  const lastAi = must(
+    await db()
+      .from("ai_questions")
+      .select("created_at")
+      .eq("participant_id", me.id)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    "check ai cooldown",
+  ) as { created_at: string } | null;
+
+  const now = Date.now();
+  const cooldownEnd = lastAi ? Date.parse(lastAi.created_at) + AI_COOLDOWN_SEC * 1000 : 0;
+  const onCooldown = cooldownEnd > now;
+  if (onCooldown && me.ai_credits <= 0) {
+    const remainSec = Math.ceil((cooldownEnd - now) / 1000);
+    const m = Math.floor(remainSec / 60);
+    const s = remainSec % 60;
+    throw conflict(
+      `AI 질문 쿨타임 중이에요. ${m > 0 ? `${m}분 ${s}초` : `${s}초`} 후 다시 질문할 수 있어요!`,
+    );
+  }
 
   const myLeaderId = leaderOf(me);
   const activeLinks = must(
@@ -149,14 +172,16 @@ export async function askAi(
     };
   }
 
-  // 질문권 차감 (조건부 update로 음수 방지)
-  const { data: dec, error } = await db()
-    .from("participants")
-    .update({ ai_credits: me.ai_credits - 1 })
-    .eq("id", me.id)
-    .gt("ai_credits", 0)
-    .select("ai_credits");
-  if (error || !dec || dec.length === 0) throw conflict("남은 AI 질문권이 없어요.");
+  // 쿨타임 중에 질문한 경우에만 즉시 통과권 1회 차감 (일반 쿨타임 경과 후 질문은 무제한)
+  if (onCooldown) {
+    const { data: dec, error } = await db()
+      .from("participants")
+      .update({ ai_credits: me.ai_credits - 1 })
+      .eq("id", me.id)
+      .gt("ai_credits", 0)
+      .select("ai_credits");
+    if (error || !dec || dec.length === 0) throw conflict("AI 즉시 통과권이 부족해요.");
+  }
 
   must(
     await db().from("ai_questions").insert({

@@ -221,7 +221,7 @@ export async function attemptCapture(participantId: string, guessedId: string) {
   const baseRequired = Math.min(CAPTURE_MAX_REQUIRED_HINTS, CAPTURE_REQUIRED_HINTS + (myTeamIds.length - 1));
   const required = Math.max(1, baseRequired + me.required_hints_delta);
   if (teamCards.length < required) {
-    throw badRequest(`나를 섬기는 마니또의 힌트가 최소 ${required}개 필요해요! (현재 ${teamCards.length}개)`);
+    throw badRequest("아직 꼬리잡기 조건(내 비밀 마니또 힌트 수집)이 충족되지 않았어요!");
   }
 
   // 정답 여부 및 기름부음(면역) 체크

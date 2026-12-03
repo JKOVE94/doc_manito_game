@@ -400,7 +400,7 @@ export async function useItem(
     // ================= N 10종 =================
     case "MANNA_QUAIL": {
       must(await db().from("participants").update({ ai_credits: me.ai_credits + 1 }).eq("id", me.id), "manna");
-      message = "📜 만나와 메추라기! AI 질문권 +1이 충전되었습니다!";
+      message = "📜 만나와 메추라기! AI 질문 쿨타임 즉시 통과권 +1이 충전되었습니다!";
       break;
     }
 

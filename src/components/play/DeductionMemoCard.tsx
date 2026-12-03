@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import type { ParticipantState } from "@/lib/types";
-import { Badge, Button, Card, Input, SectionTitle } from "@/components/ui";
+import { Badge, Button, Input } from "@/components/ui";
+import { FoldableCard } from "@/components/ui/FoldableCard";
 
 type SuspectStatus = "MAYBE" | "TOP" | "CLEARED";
 
@@ -100,10 +101,33 @@ export function DeductionMemoCard({ state }: { state: ParticipantState }) {
   };
 
   return (
-    <Card>
-      <SectionTitle right={<Badge tone="neutral">내 폰 자동저장</Badge>}>
-        📝 나만의 추리 메모장
-      </SectionTitle>
+    <FoldableCard
+      title="📝 나만의 추리 메모장"
+      badge={
+        <Badge tone={topSuspects.length > 0 ? "danger" : "neutral"}>
+          용의자 {topSuspects.length + maybeSuspects.length}명
+        </Badge>
+      }
+      summary={
+        topSuspects.length > 0 || maybeSuspects.length > 0 || memo.pairs.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1">
+            {topSuspects.map((c) => (
+              <Badge key={c.id} tone="danger">
+                🎯 {c.name}
+              </Badge>
+            ))}
+            {maybeSuspects.map((c) => (
+              <Badge key={c.id} tone="warn">
+                🤔 {c.name}
+              </Badge>
+            ))}
+            {memo.pairs.length > 0 && <Badge tone="neutral">관계 추리 {memo.pairs.length}건</Badge>}
+          </div>
+        ) : (
+          <span>의심 인물과 마니또 관계 추리를 기록해 두세요 (내 폰 자동저장)</span>
+        )
+      }
+    >
 
       {/* 1. 내 마니또 의심 인물 (용의자 보드) */}
       <div className="mb-4">
@@ -247,6 +271,6 @@ export function DeductionMemoCard({ state }: { state: ParticipantState }) {
           className="w-full resize-y rounded-xl border border-line bg-surface px-3 py-2 text-xs text-ink outline-none focus:border-brand"
         />
       </div>
-    </Card>
+    </FoldableCard>
   );
 }
