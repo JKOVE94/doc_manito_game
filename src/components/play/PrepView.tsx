@@ -80,7 +80,7 @@ export function PrepView({
   return (
     <div className="space-y-4 pb-8">
       <Card>
-        <SectionTitle>🎭 게임 스토리: 은밀한 섬김, 들키면 동역자!</SectionTitle>
+        <SectionTitle>🐑 사랑은 알아볼 때 완성된다</SectionTitle>
         <StoryContent />
       </Card>
 

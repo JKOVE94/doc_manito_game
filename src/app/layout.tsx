@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "시크릿 마니또 × 꼬리잡기",
+  title: "사랑은 알아볼 때 완성된다 — 시크릿 마니또 × 꼬리잡기",
   description: "최대 15인 실시간 마니또 · 꼬리잡기 · 미니게임 파티 웹앱",
 };
 

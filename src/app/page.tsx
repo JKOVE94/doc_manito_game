@@ -69,9 +69,9 @@ export default function EntryPage() {
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
           <div className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-brand/10 px-3 py-1 text-xs font-semibold text-brand">
-            🎭 최대 15인 파티 게임
+            🎭 시크릿 마니또 × 꼬리잡기
           </div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-ink">시크릿 마니또 × 꼬리잡기</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink">사랑은 알아볼 때 완성된다</h1>
           <p className="mt-1.5 text-sm text-ink-soft">이름과 4자리 PIN으로 바로 입장하세요</p>
         </div>
 
