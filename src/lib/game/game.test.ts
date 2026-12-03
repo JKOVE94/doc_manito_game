@@ -85,10 +85,10 @@ describe("v3 게임 설정 불변식", () => {
     expect(MAX_PARTICIPANTS * HINT_QUESTION_INDICES.length).toBe(150);
   });
 
-  it("사진 미션은 16종 (멀리/단체 타깃 포함 6종 + 간접 섬김·연막 10종)", () => {
+  it("사진 미션은 16종 (멀리/단체 타깃 포함 7종 + 간접 섬김·연막 9종)", () => {
     expect(PHOTO_MISSIONS).toHaveLength(16);
-    expect(PHOTO_MISSIONS.filter((m) => m.requiresTarget)).toHaveLength(6);
-    expect(PHOTO_MISSIONS.filter((m) => !m.requiresTarget)).toHaveLength(10);
+    expect(PHOTO_MISSIONS.filter((m) => m.requiresTarget)).toHaveLength(7);
+    expect(PHOTO_MISSIONS.filter((m) => !m.requiresTarget)).toHaveLength(9);
   });
 
   it("성경 테마 아이템은 정확히 20종 (SR 5 + R 5 + N 10)", () => {

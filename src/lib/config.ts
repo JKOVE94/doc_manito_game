@@ -77,11 +77,11 @@ export const HINT_QUESTION_INDICES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 export const PHOTO_MISSIONS: PhotoMissionDef[] = [
   // 1) 간접 섬김 & 멀리서 응원 (6종 — 정체 노출 최소화!)
   {
-    code: "CARE_HANDWRITTEN_NOTE",
-    title: "손글씨 응원 쪽지",
-    description: "내가 섬기는 친구를 위한 짧은 응원·축복 메시지를 종이에 손글씨로 적어 사진으로 인증하세요!",
-    requiresTarget: false,
-    aiCriteria: "종이나 메모지(또는 화면)에 따뜻한 응원·축복 문구가 적힌 실제 사진인지 확인하세요.",
+    code: "CARE_GROUP_4_NATURAL",
+    title: "4명 이상 자연스럽게 한 컷",
+    description: "4명 이상이 함께 찍는 평범한 단체 사진! 그 안에 내가 섬기는 친구를 자연스럽게 섞어서 찍어보세요.",
+    requiresTarget: true,
+    aiCriteria: "4명 이상의 사람들이 함께 즐겁게 찍힌 단체 사진이면 너그럽게 통과시켜 주세요.",
   },
   {
     code: "CARE_SNACK_PREP",
