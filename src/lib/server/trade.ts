@@ -116,5 +116,7 @@ export async function sendDirectMessage(fromId: string, toId: string, rawBody: s
     }),
     "send direct message",
   );
+  const preview = body.length > 50 ? `${body.slice(0, 50)}…` : body;
+  await notify(session.id, toId, "DIRECT_MESSAGE", `💬 ${from.name}님의 메시지: "${preview}"`);
   await bump(session.id);
 }

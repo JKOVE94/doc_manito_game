@@ -33,6 +33,15 @@ export default function PlayPage() {
   const [showStory, setShowStory] = useState(false);
   const [toasts, setToasts] = useState<NotificationView[]>([]);
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
+  const toastTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  // 언마운트 시 토스트 타이머 정리
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const t of timers) clearTimeout(t);
+    };
+  }, []);
 
   // 1초 타이머 틱 (서버 시각 오프셋 반영)
   useEffect(() => {
@@ -40,7 +49,8 @@ export default function PlayPage() {
     return () => clearInterval(id);
   }, [clockOffsetMs]);
 
-  // 새 알림 도착 시 어느 탭에 있든 전역 토스트 표시 (최초 로드는 스킵)
+  // 새 알림 도착 시 어느 탭에 있든 전역 토스트 표시 (최초 로드는 스킵, 폴링에 의해 취소되지 않도록 분리)
+  const latestNotifKey = state?.notifications.map((n) => n.id).join(",") ?? "";
   useEffect(() => {
     if (!state) return;
     const list = state.notifications;
@@ -62,23 +72,30 @@ export default function PlayPage() {
         "JS_REVELATION",
         "GAME_FINISHED",
         "MANITO_NOTE",
+        "DM_STARTED",
+        "JS_STARTED",
+        "ACTIVE_GAME_CHANGED",
+        "TRADE_OFFER",
+        "DIRECT_MESSAGE",
       ].includes(n.kind),
     );
     if (hasMajor) vibrateDevice([120, 60, 120]);
 
     const tAdd = setTimeout(() => {
-      setToasts((prev) => [...fresh.slice(0, 3), ...prev].slice(0, 3));
+      setToasts((prev) => {
+        const existingIds = new Set(prev.map((x) => x.id));
+        const toAdd = fresh.filter((n) => !existingIds.has(n.id));
+        return [...toAdd.slice(0, 3), ...prev].slice(0, 3);
+      });
     }, 0);
     const idsToDismiss = new Set(fresh.map((n) => n.id));
     const tClear = setTimeout(() => {
       setToasts((prev) => prev.filter((x) => !idsToDismiss.has(x.id)));
     }, 6500);
 
-    return () => {
-      clearTimeout(tAdd);
-      clearTimeout(tClear);
-    };
-  }, [state]);
+    toastTimersRef.current.push(tAdd, tClear);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latestNotifKey]);
 
   // 401 시 입장 화면으로 이동
   useEffect(() => {
@@ -224,6 +241,11 @@ export default function PlayPage() {
               "JS_REVELATION",
               "GAME_FINISHED",
               "MANITO_NOTE",
+              "DM_STARTED",
+              "JS_STARTED",
+              "ACTIVE_GAME_CHANGED",
+              "TRADE_OFFER",
+              "DIRECT_MESSAGE",
             ].includes(n.kind);
             return (
               <div
