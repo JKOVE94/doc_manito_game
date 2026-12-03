@@ -27,15 +27,19 @@ function pickRandom<T>(arr: readonly T[]): T {
 }
 
 async function rollItemByTier(sessionId: string, tier: RewardTier): Promise<{ code: ItemCode; grade: ItemGrade }> {
-  const issuedRows = must(
-    await db().from("player_items").select("item_code").eq("session_id", sessionId),
-    "count issued items",
-  ) as { item_code: ItemCode }[];
+  const [issuedRes, participants] = await Promise.all([
+    db().from("player_items").select("item_code").eq("session_id", sessionId),
+    listParticipants(sessionId),
+  ]);
+  const issuedRows = must(issuedRes, "count issued items") as { item_code: ItemCode }[];
 
   const issuedCount = new Map<ItemCode, number>();
   for (const r of issuedRows) {
     issuedCount.set(r.item_code, (issuedCount.get(r.item_code) ?? 0) + 1);
   }
+  // 게임 시작 시 전원 기본 지급된 '작은 기름부음(ANOINTING_R)'은 전체 가챠 수량에서 제외
+  const rawAnointing = issuedCount.get("ANOINTING_R") ?? 0;
+  issuedCount.set("ANOINTING_R", Math.max(0, rawAnointing - participants.length));
 
   const availOf = (codes: readonly ItemCode[]) =>
     codes.filter((c) => (issuedCount.get(c) ?? 0) < ITEMS_CATALOG[c].maxStock);

@@ -90,11 +90,24 @@ export async function startGame(force = false) {
       );
     }
 
+    // 4. 전원에게 기본 아이템 '작은 기름부음(하급)' 1개 지급 (전체 가챠 수량에 영향 없음)
+    must(
+      await db().from("player_items").insert(
+        all.map((p) => ({
+          session_id: session.id,
+          owner_id: p.id,
+          item_code: "ANOINTING_R",
+          grade: "R",
+        })),
+      ),
+      "grant starter anointing_r",
+    );
+
     await notify(
       session.id,
       null,
       "GAME_STARTED",
-      `🎉 마니또 × 꼬리잡기가 시작되었습니다! 총 ${deckRows.length}장의 유일 힌트 카드가 덱에 채워졌어요.`,
+      `🎉 마니또 × 꼬리잡기 시작! 총 ${deckRows.length}장의 유일 힌트 카드가 덱에 채워졌고, 전원에게 기본 아이템 🕊️ '작은 기름부음' 1개가 지급되었어요!`,
     );
     await bump(session.id);
   } catch (e) {

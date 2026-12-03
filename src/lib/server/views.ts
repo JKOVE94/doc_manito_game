@@ -87,6 +87,11 @@ export async function buildParticipantState(participantId: string): Promise<Part
   for (const r of allIssuedItems) {
     issuedCountByCode.set(r.item_code, (issuedCountByCode.get(r.item_code) ?? 0) + 1);
   }
+  // 게임 시작 시 전원 기본 지급된 '작은 기름부음(ANOINTING_R)'은 도감 잔여 수량에서 제외
+  if (session.status !== "READY") {
+    const raw = issuedCountByCode.get("ANOINTING_R") ?? 0;
+    issuedCountByCode.set("ANOINTING_R", Math.max(0, raw - all.length));
+  }
   const itemCodex = Object.values(ITEMS_CATALOG).map((def) => ({
     code: def.code,
     grade: def.grade,
