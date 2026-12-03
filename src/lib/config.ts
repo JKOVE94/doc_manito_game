@@ -211,7 +211,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     emoji: "🔦",
     name: "등불 켜기",
     category: "용의자 소거",
-    description: "나를 섬기는 비밀 마니또가 아닌 무고한 참가자 최대 3명을 즉시 밝혀 소거해 줍니다!",
+    description: "나를 섬기는 비밀 마니또가 아닌 무고한 참가자를 인원 비례(5인 1명 · 10인 2명 · 15인 3명)로 즉시 소거해 줍니다!",
     maxStock: 1,
   },
   SOLOMON_WISDOM: {

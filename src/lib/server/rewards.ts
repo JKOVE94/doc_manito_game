@@ -249,9 +249,11 @@ export async function useItem(
 
     case "LAMP_LIGHT": {
       if (!myManito) throw conflict("현재 비밀 마니또가 없어요.");
+      // 참가 인원 비례 소거: ~9인(5인 기준) 1명, 10~14인(10인 기준) 2명, 15인 3명
+      const eliminateCount = Math.max(1, Math.floor(all.length / 5));
       const innocents = shuffle(
         all.filter((p) => !myTeamIds.includes(p.id) && p.id !== myManito.id),
-      ).slice(0, 3);
+      ).slice(0, eliminateCount);
       if (innocents.length === 0) {
         await grantReward(session.id, me.id, "SPECIAL", "등불 켜기 대체 보상");
         message = "🔦 소거할 다른 후보가 없어 특수 보상 선택권 1개로 대체되었어요!";
