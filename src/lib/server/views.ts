@@ -124,11 +124,11 @@ export async function buildParticipantState(participantId: string): Promise<Part
   const myTarget = giveLink ? byId.get(giveLink.receiver_id) ?? null : null;
   const myManito = recvLink ? byId.get(recvLink.giver_id) ?? null : null;
 
-  // 소거법 방지: 타인의 카드에는 누구의 마니또인지 절대 표기하지 않고, 오직 내 정보/내 마니또만 구분 표기!
+  // 카드 표기: 내 정보 / 내 마니또(실명 비공개) / 그 외 참가자는 카드 주인공 실명 표기
   const cardLabelForMe = (subjectId: string) => {
-    if (subjectId === me.id) return "내 자신의 정보 카드 (은폐용)";
-    if (myManito && subjectId === myManito.id) return "나를 섬기는 비밀 마니또";
-    return "🎭 누군가의 비밀 힌트";
+    if (subjectId === me.id) return "내 정보";
+    if (myManito && subjectId === myManito.id) return "내 마니또";
+    return byId.get(subjectId)?.name ?? "참가자";
   };
 
   const answerMap = new Map<string, string>();

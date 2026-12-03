@@ -5,6 +5,8 @@ import { api, ApiRequestError } from "@/lib/client/api";
 import type { AiMode, ParticipantState, PlayerItemView } from "@/lib/types";
 import { Badge, Button, Card, ErrorText, Input, SectionTitle } from "@/components/ui";
 
+const HINT_PAGE_SIZE = 5;
+
 export function DeductionTab({
   state,
   refresh,
@@ -14,6 +16,10 @@ export function DeductionTab({
   refresh: () => Promise<void>;
   onStartTradeWith: (partnerId: string) => void;
 }) {
+  // 힌트 카드 필터 & 페이지네이션
+  const [hintFilter, setHintFilter] = useState<string>("ALL");
+  const [hintPage, setHintPage] = useState(1);
+
   // 아이템 사용 & 도감(족보) 상태
   const [showCodex, setShowCodex] = useState(false);
   const [codexFilter, setCodexFilter] = useState<"ALL" | "SR" | "R" | "N">("ALL");
@@ -80,49 +86,142 @@ export function DeductionTab({
 
   return (
     <div className="space-y-4">
-      {/* 공용 150장 덱 현황 + 보유 힌트 카드함 */}
-      <Card>
-        <SectionTitle
-          right={
-            <Badge tone="brand">
-              공용 덱 {state.session.deckRemaining} / {state.session.deckTotal}장
-            </Badge>
-          }
-        >
-          🃏 내 힌트 카드함 ({state.hintCards.length}장)
-        </SectionTitle>
-        {state.hintCards.length === 0 ? (
-          <p className="text-xs text-ink-soft">
-            아직 보유한 힌트 카드가 없어요. 미션이나 미니게임 보상으로 가챠를 뽑아보세요!
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {state.hintCards.map((c) => (
-              <div
-                key={c.id}
-                className={`rounded-xl border p-3 ${
-                  c.isMyManitoCard
-                    ? "border-brand/50 bg-brand/5"
-                    : c.isSelfCard
-                      ? "border-accent/50 bg-accent/5"
-                      : "border-line bg-surface-2"
-                }`}
-              >
-                <div className="mb-1 flex flex-wrap items-center gap-1.5">
-                  {c.isTeamBadge && <Badge tone="brand">[팀]</Badge>}
-                  {c.isMyManitoCard && <Badge tone="danger">🎯 내 마니또</Badge>}
-                  {c.isSelfCard && <Badge tone="accent">🔒 내 정보(은폐)</Badge>}
-                  <span className="text-xs font-bold text-ink">{c.targetLabel}</span>
+      {/* 공용 150장 덱 현황 + 보유 힌트 카드함 (이름별 필터 배지 + 페이지네이션) */}
+      {(() => {
+        // 보유 카드의 이름(대상)별 집계
+        const labelCounts = new Map<string, number>();
+        for (const c of state.hintCards) {
+          labelCounts.set(c.targetLabel, (labelCounts.get(c.targetLabel) ?? 0) + 1);
+        }
+        const filterLabels = [...labelCounts.keys()].sort((a, b) => {
+          if (a === "내 마니또") return -1;
+          if (b === "내 마니또") return 1;
+          if (a === "내 정보") return -1;
+          if (b === "내 정보") return 1;
+          return a.localeCompare(b, "ko");
+        });
+        const activeFilter = hintFilter !== "ALL" && !labelCounts.has(hintFilter) ? "ALL" : hintFilter;
+        const filteredCards =
+          activeFilter === "ALL"
+            ? state.hintCards
+            : state.hintCards.filter((c) => c.targetLabel === activeFilter);
+        const totalPages = Math.max(1, Math.ceil(filteredCards.length / HINT_PAGE_SIZE));
+        const safePage = Math.min(hintPage, totalPages);
+        const pageCards = filteredCards.slice((safePage - 1) * HINT_PAGE_SIZE, safePage * HINT_PAGE_SIZE);
+
+        return (
+          <Card>
+            <SectionTitle
+              right={
+                <Badge tone="brand">
+                  공용 덱 {state.session.deckRemaining} / {state.session.deckTotal}장
+                </Badge>
+              }
+            >
+              🃏 내 힌트 카드함 ({state.hintCards.length}장)
+            </SectionTitle>
+            {state.hintCards.length === 0 ? (
+              <p className="text-xs text-ink-soft">
+                아직 보유한 힌트 카드가 없어요. 미션이나 미니게임 보상으로 가챠를 뽑아보세요!
+              </p>
+            ) : (
+              <>
+                {/* 이름별 필터 배지 */}
+                <div className="mb-3 flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHintFilter("ALL");
+                      setHintPage(1);
+                    }}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-bold transition ${
+                      activeFilter === "ALL"
+                        ? "border-brand bg-brand text-white"
+                        : "border-line bg-surface-2 text-ink-soft"
+                    }`}
+                  >
+                    전체 {state.hintCards.length}
+                  </button>
+                  {filterLabels.map((label) => {
+                    const selected = activeFilter === label;
+                    const prefix = label === "내 마니또" ? "🎯 " : label === "내 정보" ? "🔒 " : "";
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => {
+                          setHintFilter(label);
+                          setHintPage(1);
+                        }}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-bold transition ${
+                          selected
+                            ? "border-brand bg-brand text-white"
+                            : "border-line bg-surface-2 text-ink"
+                        }`}
+                      >
+                        {prefix}
+                        {label} {labelCounts.get(label)}
+                      </button>
+                    );
+                  })}
                 </div>
-                <p className="text-xs text-ink-soft">
-                  {c.questionIndex}. {c.questionLabel}
-                </p>
-                <p className="mt-1 text-sm font-bold text-ink">“{c.answer}”</p>
-              </div>
-            ))}
-          </div>
-        )}
-      </Card>
+
+                {/* 페이지 카드 목록 */}
+                <div className="space-y-2">
+                  {pageCards.map((c) => (
+                    <div
+                      key={c.id}
+                      className={`rounded-xl border p-3 ${
+                        c.isMyManitoCard
+                          ? "border-brand/50 bg-brand/5"
+                          : c.isSelfCard
+                            ? "border-accent/50 bg-accent/5"
+                            : "border-line bg-surface-2"
+                      }`}
+                    >
+                      <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                        {c.isTeamBadge && <Badge tone="brand">[팀]</Badge>}
+                        {c.isMyManitoCard && <Badge tone="danger">🎯 내 마니또</Badge>}
+                        {c.isSelfCard && <Badge tone="accent">🔒 내 정보(은폐)</Badge>}
+                        {!c.isMyManitoCard && !c.isSelfCard && <Badge tone="neutral">{c.targetLabel}</Badge>}
+                      </div>
+                      <p className="text-xs text-ink-soft">
+                        {c.questionIndex}. {c.questionLabel}
+                      </p>
+                      <p className="mt-1 text-sm font-bold text-ink">“{c.answer || "미입력"}”</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* 페이지네이션 */}
+                {totalPages > 1 && (
+                  <div className="mt-3 flex items-center justify-between gap-2 pt-1">
+                    <Button
+                      variant="secondary"
+                      disabled={safePage <= 1}
+                      onClick={() => setHintPage((p) => Math.max(1, p - 1))}
+                      className="min-h-9 px-3 text-xs"
+                    >
+                      ◀ 이전
+                    </Button>
+                    <span className="text-xs font-bold text-ink-soft">
+                      {safePage} / {totalPages} 페이지
+                    </span>
+                    <Button
+                      variant="secondary"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setHintPage((p) => Math.min(totalPages, p + 1))}
+                      className="min-h-9 px-3 text-xs"
+                    >
+                      다음 ▶
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+          </Card>
+        );
+      })()}
 
       {/* 성경 테마 아이템 인벤토리 */}
       <Card>

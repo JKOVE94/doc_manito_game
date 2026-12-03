@@ -4,7 +4,7 @@ import { badRequest, handle } from "@/lib/server/http";
 import { getSession, leaderOf, listParticipants, type HintCardRow, type ManitoLinkRow } from "@/lib/server/repo";
 import { db, must } from "@/lib/server/supabase";
 
-/** 1:1 교환 신청 시 상대방 보유 카드의 메타(답변·타인 고리 비공개!)만 조회 */
+/** 1:1 교환 신청 시 상대방 보유 카드의 메타(답변 비공개) 조회 */
 export const GET = handle(async (req: Request) => {
   const meId = await requireParticipantId();
   const partnerId = new URL(req.url).searchParams.get("partnerId") ?? "";
@@ -23,6 +23,7 @@ export const GET = handle(async (req: Request) => {
     return { cloaked: true, cards: [] };
   }
 
+  const byId = new Map(all.map((p) => [p.id, p]));
   const activeLinks = must(linksRes, "partner links") as ManitoLinkRow[];
   const myManitoId = activeLinks.find((l) => l.receiver_id === leaderOf(me))?.giver_id ?? null;
   const qMap = new Map(PROFILE_QUESTIONS.map((q) => [q.index, q.label]));
@@ -34,10 +35,10 @@ export const GET = handle(async (req: Request) => {
       id: c.id,
       targetLabel:
         c.subject_id === meId
-          ? "🔒 내 자신의 정보 카드"
+          ? "🔒 내 정보"
           : myManitoId && c.subject_id === myManitoId
-            ? "🎯 나를 섬기는 비밀 마니또"
-            : "🎭 누군가의 비밀 힌트",
+            ? "🎯 내 마니또"
+            : (byId.get(c.subject_id)?.name ?? "참가자"),
       questionLabel: qMap.get(c.question_index) ?? `문항 ${c.question_index}`,
     })),
   };
