@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, ApiRequestError } from "@/lib/client/api";
 import type { AiMode, ParticipantState, PlayerItemView } from "@/lib/types";
 import { Badge, Button, Card, ErrorText, Input, SectionTitle } from "@/components/ui";
+import { DeductionMemoCard } from "./DeductionMemoCard";
 
 const HINT_PAGE_SIZE = 5;
 
@@ -218,6 +219,9 @@ export function DeductionTab({
           </Card>
         );
       })()}
+
+      {/* 나만의 추리 메모장 (의심 인물 보드 + 관계 추리 + 자유 메모) */}
+      <DeductionMemoCard state={state} />
 
       {/* 성경 테마 아이템 인벤토리 */}
       <Card>
