@@ -183,9 +183,9 @@ export const PHOTO_MISSIONS: PhotoMissionDef[] = [
   },
 ];
 
-/** 성경 테마 아이템 20종 카탈로그 (SR 5 + R 5 + N 10) */
+/** 성경 테마 아이템 20종 카탈로그 (SR 5[각 1개 한정] + R 5[각 3개] + N 10[각 5개]) */
 export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
-  // SR (5종 — 미니게임 우승 보상 전용)
+  // SR (5종 — 미니게임 우승 보상 전용, 각 1개 한정!)
   ANOINTING_SR: {
     code: "ANOINTING_SR",
     grade: "SR",
@@ -193,6 +193,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "기름부음 받기 (상급)",
     category: "방어",
     description: "10~20분 사이 랜덤 시간 동안 꼬리잡기(지목) 완전 면역!",
+    maxStock: 1,
   },
   LAMP_LIGHT: {
     code: "LAMP_LIGHT",
@@ -201,6 +202,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "등불 켜기",
     category: "추리",
     description: "공용 덱의 내 비밀 마니또 힌트 1장 확정 획득 (덱에 없으면 타인 보유 카드 1장 강제 소환).",
+    maxStock: 1,
   },
   SOLOMON_WISDOM: {
     code: "SOLOMON_WISDOM",
@@ -209,6 +211,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "솔로몬의 지혜",
     category: "결정타",
     description: "나를 섬기는 비밀 마니또의 이름 초성 중 랜덤 1글자 공개!",
+    maxStock: 1,
   },
   RED_SEA_STEAL: {
     code: "RED_SEA_STEAL",
@@ -217,6 +220,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "홍해 가르기",
     category: "강제 탈취",
     description: "지정한 참가자 1명이 보유한 내 마니또 힌트 카드 1장을 강제로 빼앗아옵니다.",
+    maxStock: 1,
     needsTarget: true,
   },
   BABYLON_SHUFFLE: {
@@ -226,9 +230,10 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "바벨론의 혼란",
     category: "전체 셔플",
     description: "모든 참가자가 보유한 힌트 카드를 전부 섞어 기존 보유 장수대로 무작위 재분배!",
+    maxStock: 1,
   },
 
-  // R (5종 — 일반/고급 가챠 희귀 등장)
+  // R (5종 — 일반/고급 가챠 희귀 등장, 각 3개)
   ANOINTING_R: {
     code: "ANOINTING_R",
     grade: "R",
@@ -236,6 +241,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "작은 기름부음 (하급)",
     category: "방어",
     description: "1~8분 사이 랜덤 시간 동안 꼬리잡기(지목) 면역!",
+    maxStock: 3,
   },
   GIDEON_300: {
     code: "GIDEON_300",
@@ -244,6 +250,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "기드온의 300용사",
     category: "조건 완화",
     description: "내 꼬리잡기 필요 힌트 수 -1개 (기본 3개 → 2개만으로 지목 가능!).",
+    maxStock: 3,
   },
   NEHEMIAH_WALL: {
     code: "NEHEMIAH_WALL",
@@ -252,6 +259,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "느헤미야의 성벽",
     category: "조건 강화",
     description: "지정한 1명(또는 나를 쫓는 타깃)의 꼬리잡기 필요 힌트 수 +1~2개 랜덤 증가!",
+    maxStock: 3,
     needsTarget: true,
   },
   PILLAR_OF_CLOUD: {
@@ -261,6 +269,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "구름기둥",
     category: "위장",
     description: "10분간 유저 리스트의 내 힌트 배지 및 타깃 화면의 내 노출도 숨김.",
+    maxStock: 3,
   },
   FIVE_LOAVES: {
     code: "FIVE_LOAVES",
@@ -269,9 +278,10 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "오병이어",
     category: "증식",
     description: "일반 보상 선택권(힌트 1장 또는 일반 아이템) 2개를 즉시 생성!",
+    maxStock: 3,
   },
 
-  // N (10종 — 일반 가챠 일반 등장)
+  // N (10종 — 일반 가챠 일반 등장, 각 5개)
   MANNA_QUAIL: {
     code: "MANNA_QUAIL",
     grade: "N",
@@ -279,6 +289,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "만나와 메추라기",
     category: "AI",
     description: "AI 질문권 +1 즉시 충전.",
+    maxStock: 5,
   },
   TALENT_BONUS: {
     code: "TALENT_BONUS",
@@ -287,6 +298,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "달란트 보너스",
     category: "가챠",
     description: "일반 보상 선택권 1개 즉시 추가 지급!",
+    maxStock: 5,
   },
   DAVID_SLING: {
     code: "DAVID_SLING",
@@ -295,6 +307,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "다윗의 물맷돌",
     category: "쿨타임",
     description: "현재 걸려 있는 내 꼬리잡기 오답 쿨타임 10분 단축 (10분 미만이면 즉시 해제).",
+    maxStock: 5,
   },
   PILLAR_OF_FIRE: {
     code: "PILLAR_OF_FIRE",
@@ -303,6 +316,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "불기둥",
     category: "감지",
     description: "10분간 내 비밀 마니또가 현재 기름부음(면역) 상태인지 실시간 감지.",
+    maxStock: 5,
   },
   JERICHO_TRUMPET: {
     code: "JERICHO_TRUMPET",
@@ -311,6 +325,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "여리고 나팔",
     category: "견제",
     description: "지정한 참가자 1명의 오답 쿨타임 +5분 추가 (대기 중이면 다음 오답 시 적용).",
+    maxStock: 5,
     needsTarget: true,
   },
   SCOUT_RADAR: {
@@ -320,6 +335,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "정탐꾼 파견",
     category: "레이더",
     description: "현재 내 마니또 힌트를 가장 많이 보유한 참가자 1명을 즉시 알림.",
+    maxStock: 5,
   },
   SMALL_LAMP: {
     code: "SMALL_LAMP",
@@ -328,6 +344,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "작은 등잔",
     category: "추리",
     description: "내 비밀 마니또의 미공개 문항 1개의 '글자 수'와 '첫 글자 초성' 엿보기.",
+    maxStock: 5,
   },
   MUSTARD_SHIELD: {
     code: "MUSTARD_SHIELD",
@@ -336,6 +353,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "겨자씨 방패",
     category: "은신",
     description: "다음 1회 꼬리잡기 실패 시 내 마니또에게 가는 오답 알림 차단.",
+    maxStock: 5,
   },
   SALT_LIGHT_REROLL: {
     code: "SALT_LIGHT_REROLL",
@@ -344,6 +362,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "빛과 소금",
     category: "리롤",
     description: "내 힌트 카드 1장을 공용 덱으로 반납하고 새 랜덤 힌트 카드 1장 재추첨.",
+    maxStock: 5,
     needsReturnCard: true,
   },
   BLESSING_TRUMPET: {
@@ -353,6 +372,7 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     name: "축복의 나팔",
     category: "부스터",
     description: "15분간 다음에 통과하는 미션 보상에 일반 보상 선택권 +1 추가 지급.",
+    maxStock: 5,
   },
 };
 

@@ -26,14 +26,36 @@ function pickRandom<T>(arr: readonly T[]): T {
   return arr[Math.floor(Math.random() * arr.length)]!;
 }
 
-function rollItemByTier(tier: RewardTier): { code: ItemCode; grade: ItemGrade } {
+async function rollItemByTier(sessionId: string, tier: RewardTier): Promise<{ code: ItemCode; grade: ItemGrade }> {
+  const issuedRows = must(
+    await db().from("player_items").select("item_code").eq("session_id", sessionId),
+    "count issued items",
+  ) as { item_code: ItemCode }[];
+
+  const issuedCount = new Map<ItemCode, number>();
+  for (const r of issuedRows) {
+    issuedCount.set(r.item_code, (issuedCount.get(r.item_code) ?? 0) + 1);
+  }
+
+  const availOf = (codes: readonly ItemCode[]) =>
+    codes.filter((c) => (issuedCount.get(c) ?? 0) < ITEMS_CATALOG[c].maxStock);
+
+  const availSR = availOf(SR_ITEM_CODES);
+  const availR = availOf(R_ITEM_CODES);
+  const availN = availOf(N_ITEM_CODES);
+
   if (tier === "WINNER") {
-    return { code: pickRandom(SR_ITEM_CODES), grade: "SR" };
+    if (availSR.length > 0) return { code: pickRandom(availSR), grade: "SR" };
+    if (availR.length > 0) return { code: pickRandom(availR), grade: "R" };
+    return { code: pickRandom(availN.length > 0 ? availN : N_ITEM_CODES), grade: "N" };
   }
+
   const rChance = tier === "SPECIAL" ? 0.35 : 0.05;
-  if (Math.random() < rChance) {
-    return { code: pickRandom(R_ITEM_CODES), grade: "R" };
+  if (Math.random() < rChance && availR.length > 0) {
+    return { code: pickRandom(availR), grade: "R" };
   }
+  if (availN.length > 0) return { code: pickRandom(availN), grade: "N" };
+  if (availR.length > 0) return { code: pickRandom(availR), grade: "R" };
   return { code: pickRandom(N_ITEM_CODES), grade: "N" };
 }
 
@@ -107,7 +129,7 @@ export async function claimReward(participantId: string, rewardId: string, choic
       resultPayload = { type: "HINT", drawnCount: cards.length, requestedCount: count };
     } else {
       // 150장 덱 소진 → 자동으로 아이템 뽑기 전환
-      const rolled = rollItemByTier(reward.tier);
+      const rolled = await rollItemByTier(session.id, reward.tier);
       const def = ITEMS_CATALOG[rolled.code];
       must(
         await db().from("player_items").insert({
@@ -126,7 +148,7 @@ export async function claimReward(participantId: string, rewardId: string, choic
       };
     }
   } else {
-    const rolled = rollItemByTier(reward.tier);
+    const rolled = await rollItemByTier(session.id, reward.tier);
     const def = ITEMS_CATALOG[rolled.code];
     must(
       await db().from("player_items").insert({

@@ -45,6 +45,7 @@ export async function buildParticipantState(participantId: string): Promise<Part
     cardsRes,
     rewardsRes,
     itemsRes,
+    allIssuedItemsRes,
     tradesRes,
     msgsRes,
     notifsRes,
@@ -56,6 +57,7 @@ export async function buildParticipantState(participantId: string): Promise<Part
     db().from("hint_cards").select("*").eq("session_id", session.id),
     db().from("pending_rewards").select("*").eq("participant_id", me.id).is("claimed_at", null).order("created_at", { ascending: true }),
     db().from("player_items").select("*").eq("owner_id", me.id).is("used_at", null).order("created_at", { ascending: true }),
+    db().from("player_items").select("item_code").eq("session_id", session.id),
     db().from("trade_offers").select("*").eq("session_id", session.id).eq("status", "PENDING").or(`from_id.eq.${me.id},to_id.eq.${me.id}`),
     db().from("direct_messages").select("*").eq("session_id", session.id).or(`from_id.eq.${me.id},to_id.eq.${me.id}`).order("created_at", { ascending: false }).limit(60),
     db().from("notifications").select("*").eq("session_id", session.id).or(`recipient_id.eq.${me.id},recipient_id.is.null`).order("created_at", { ascending: false }).limit(30),
@@ -68,11 +70,27 @@ export async function buildParticipantState(participantId: string): Promise<Part
   const allCards = must(cardsRes, "view cards") as HintCardRow[];
   const pendingRewards = must(rewardsRes, "view rewards") as PendingRewardRow[];
   const myItems = must(itemsRes, "view items") as PlayerItemRow[];
+  const allIssuedItems = must(allIssuedItemsRes, "view issued items") as { item_code: string }[];
   const myTrades = must(tradesRes, "view trades") as TradeOfferRow[];
   const myMsgs = must(msgsRes, "view msgs") as DirectMessageRow[];
   const myNotifs = must(notifsRes, "view notifs") as NotificationRow[];
   const allPhotoMissions = must(photoRes, "view photo missions") as PhotoMissionRow[];
   const myAi = must(aiRes, "view ai") as AiQuestionRow[];
+
+  const issuedCountByCode = new Map<string, number>();
+  for (const r of allIssuedItems) {
+    issuedCountByCode.set(r.item_code, (issuedCountByCode.get(r.item_code) ?? 0) + 1);
+  }
+  const itemCodex = Object.values(ITEMS_CATALOG).map((def) => ({
+    code: def.code,
+    grade: def.grade,
+    emoji: def.emoji,
+    name: def.name,
+    category: def.category,
+    description: def.description,
+    maxStock: def.maxStock,
+    remaining: Math.max(0, def.maxStock - (issuedCountByCode.get(def.code) ?? 0)),
+  }));
 
   // 사진 URL 일괄 서명 (셀카 + 내 미션 사진 + 종료 시 앨범 사진)
   const pathsToSign: (string | null)[] = all.map((p) => p.selfie_path);
@@ -364,6 +382,7 @@ export async function buildParticipantState(participantId: string): Promise<Part
         createdAt: it.created_at,
       };
     }),
+    itemCodex,
     trades,
     messages: myMsgs.reverse().map((m) => ({
       id: m.id,

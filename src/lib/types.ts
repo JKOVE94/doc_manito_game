@@ -56,8 +56,21 @@ export interface ItemDef {
   name: string;
   category: string;
   description: string;
+  /** 게임 전체 최대 발급 수량 (SR=1, R=3, N=5) */
+  maxStock: number;
   needsTarget?: boolean;
   needsReturnCard?: boolean;
+}
+
+export interface ItemCodexEntryView {
+  code: ItemCode;
+  grade: ItemGrade;
+  emoji: string;
+  name: string;
+  category: string;
+  description: string;
+  maxStock: number;
+  remaining: number;
 }
 
 export interface PhotoMissionDef {
@@ -401,6 +414,7 @@ export interface ParticipantState {
   hintCards: HintCardView[];
   pendingRewards: PendingRewardView[];
   items: PlayerItemView[];
+  itemCodex: ItemCodexEntryView[];
   trades: TradeOfferView[];
   messages: DirectMessageView[];
   notifications: NotificationView[];
