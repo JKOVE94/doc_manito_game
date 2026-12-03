@@ -1,5 +1,11 @@
 import "server-only";
-import { CAPTURE_REQUIRED_HINTS, ITEMS_CATALOG, PHOTO_MISSIONS, PROFILE_QUESTIONS } from "@/lib/config";
+import {
+  CAPTURE_MAX_REQUIRED_HINTS,
+  CAPTURE_REQUIRED_HINTS,
+  ITEMS_CATALOG,
+  PHOTO_MISSIONS,
+  PROFILE_QUESTIONS,
+} from "@/lib/config";
 import type { AdminState, EndingView, ParticipantState } from "@/lib/types";
 import { awaySince, listAwayPeriods, photoMissionDeadlineFor } from "./away";
 import { buildDmView } from "./games/dm";
@@ -336,7 +342,10 @@ export async function buildParticipantState(participantId: string): Promise<Part
       }),
       aiCredits: me.ai_credits,
       myManitoHintCount,
-      requiredHintsToCapture: Math.max(1, CAPTURE_REQUIRED_HINTS + me.required_hints_delta),
+      requiredHintsToCapture: Math.max(
+        1,
+        Math.min(CAPTURE_MAX_REQUIRED_HINTS, CAPTURE_REQUIRED_HINTS + (myTeamIds.length - 1)) + me.required_hints_delta,
+      ),
       guessCooldownUntil: me.guess_cooldown_until && Date.parse(me.guess_cooldown_until) > now ? me.guess_cooldown_until : null,
       immuneUntil: me.immune_until && Date.parse(me.immune_until) > now ? me.immune_until : null,
       cloakedUntil: me.cloaked_until && Date.parse(me.cloaked_until) > now ? me.cloaked_until : null,

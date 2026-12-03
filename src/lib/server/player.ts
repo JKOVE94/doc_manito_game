@@ -3,7 +3,10 @@ import {
   AGE_OPTIONS,
   AI_BASE_CREDITS,
   CAPTURE_BASE_COOLDOWN_MIN,
+  CAPTURE_KEEP_RATIO,
+  CAPTURE_MAX_REQUIRED_HINTS,
   CAPTURE_REQUIRED_HINTS,
+  CAPTURE_SUCCESS_COOLDOWN_MIN,
   MAX_PARTICIPANTS,
   PROFILE_QUESTIONS,
 } from "@/lib/config";
@@ -16,6 +19,7 @@ import {
   leaderOf,
   listParticipants,
   notify,
+  shuffle,
   teamMemberIds,
   type HintCardRow,
   type ManitoLinkRow,
@@ -211,7 +215,8 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     "count manito hints",
   ) as HintCardRow[];
 
-  const required = Math.max(1, CAPTURE_REQUIRED_HINTS + me.required_hints_delta);
+  const baseRequired = Math.min(CAPTURE_MAX_REQUIRED_HINTS, CAPTURE_REQUIRED_HINTS + (myTeamIds.length - 1));
+  const required = Math.max(1, baseRequired + me.required_hints_delta);
   if (teamCards.length < required) {
     throw badRequest(`나를 섬기는 마니또의 힌트가 최소 ${required}개 필요해요! (현재 ${teamCards.length}개)`);
   }
@@ -287,15 +292,39 @@ export async function attemptCapture(participantId: string, guessedId: string) {
   const caughtLeaderId = leaderOf(actualManito);
   const caughtTeamIds = teamMemberIds(all, caughtLeaderId);
 
-  // 1. 잡힌 팀의 모든 힌트 카드 → 잡은 리더에게 전량 양도 ([팀] 배지)
-  must(
+  // 1. 잡힌 팀의 힌트 카드 중 50%(올림)는 잡은 팀으로 양도, 나머지 50%는 공용 덱으로 반납!
+  const caughtCards = must(
     await db()
       .from("hint_cards")
-      .update({ owner_id: myLeaderId, acquired_via: "CAPTURE", is_team_badge: true, updated_at: new Date().toISOString() })
+      .select("id")
       .eq("session_id", session.id)
       .in("owner_id", caughtTeamIds),
-    "transfer hint cards",
-  );
+    "load caught team hint cards",
+  ) as { id: string }[];
+
+  const shuffledCaught = shuffle(caughtCards);
+  const keepCount = Math.ceil(shuffledCaught.length * CAPTURE_KEEP_RATIO);
+  const keepIds = shuffledCaught.slice(0, keepCount).map((c) => c.id);
+  const returnIds = shuffledCaught.slice(keepCount).map((c) => c.id);
+
+  if (keepIds.length > 0) {
+    must(
+      await db()
+        .from("hint_cards")
+        .update({ owner_id: myLeaderId, acquired_via: "CAPTURE", is_team_badge: true, updated_at: new Date().toISOString() })
+        .in("id", keepIds),
+      "transfer kept hint cards",
+    );
+  }
+  if (returnIds.length > 0) {
+    must(
+      await db()
+        .from("hint_cards")
+        .update({ owner_id: null, acquired_via: "DECK", is_team_badge: false, updated_at: new Date().toISOString() })
+        .in("id", returnIds),
+      "return half hint cards to deck",
+    );
+  }
 
   // 2. 잡힌 팀의 미수령 보상 선택권(가챠 티켓) 전량 양도
   must(
@@ -319,7 +348,7 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     "transfer items",
   );
 
-  // 4. 한 팀 결성 (잡힌 팀 전원 → 내 리더 산하로 합류, 조건 완화 아이템 등 리셋)
+  // 4. 한 팀 결성 (잡힌 팀 전원 → 내 리더 산하로 합류) + 연쇄 방지 짧은 숨고르기 쿨타임(3분)
   must(
     await db()
       .from("participants")
@@ -328,10 +357,17 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     "merge team",
   );
 
-  // 기드온의 300용사 등 1회성 완화 효과 소비(음수였던 경우 0으로 복귀)
-  if (me.required_hints_delta < 0) {
-    must(await db().from("participants").update({ required_hints_delta: 0 }).eq("id", me.id), "reset delta");
-  }
+  const successCooldown = new Date(now + CAPTURE_SUCCESS_COOLDOWN_MIN * 60_000).toISOString();
+  must(
+    await db()
+      .from("participants")
+      .update({
+        guess_cooldown_until: successCooldown,
+        ...(me.required_hints_delta < 0 ? { required_hints_delta: 0 } : {}),
+      })
+      .in("id", [...myTeamIds, ...caughtTeamIds]),
+    "apply brief success cooldown",
+  );
 
   // 5. 고리 재연결: actualManito → myLeaderId 는 CAPTURED, Z → caughtLeaderId 는 REASSIGNED → 새 Z → myLeaderId
   must(
@@ -411,6 +447,6 @@ export async function attemptCapture(participantId: string, guessedId: string) {
     result: "SUCCESS" as const,
     caughtName: actualManito.name,
     gameFinished,
-    message: `🎉 정답! ${actualManito.name}님의 꼬리를 잡아 한 팀이 되었습니다! 모든 힌트와 보상이 양도됐어요.`,
+    message: `🎉 정답! ${actualManito.name}님의 꼬리를 잡아 한 팀이 되었습니다! (힌트 ${keepIds.length}장 양도 · ${returnIds.length}장 공용 덱 반납 · ${CAPTURE_SUCCESS_COOLDOWN_MIN}분 숨고르기)`,
   };
 }

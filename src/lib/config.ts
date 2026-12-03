@@ -7,8 +7,15 @@ export const MAX_PARTICIPANTS = 15;
 /** 사진 Storage 버킷 (Supabase 비공개 버킷) */
 export const PHOTO_BUCKET = "party-photos";
 
-/** 꼬리잡기 기본 해금 조건 (내 비밀 마니또 힌트 3개 이상) */
+/** 꼬리잡기 해금 조건: 기본 3개 + (팀원 수 - 1), 최대 6개 (+ 아이템 보정) */
 export const CAPTURE_REQUIRED_HINTS = 3;
+export const CAPTURE_MAX_REQUIRED_HINTS = 6;
+
+/** 꼬리잡기 성공 시 양도 비율 (50% 유지 양도, 나머지 50%는 공용 덱으로 반납) */
+export const CAPTURE_KEEP_RATIO = 0.5;
+
+/** 꼬리잡기 성공 후 연쇄 검거 방지 숨고르기 쿨타임(분) */
+export const CAPTURE_SUCCESS_COOLDOWN_MIN = 3;
 
 /** 꼬리잡기 오답 지수 쿨타임 기본값(분): 10 → 20 → 40 → 80... */
 export const CAPTURE_BASE_COOLDOWN_MIN = 10;
