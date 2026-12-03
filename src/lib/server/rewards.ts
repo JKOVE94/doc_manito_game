@@ -249,30 +249,16 @@ export async function useItem(
 
     case "LAMP_LIGHT": {
       if (!myManito) throw conflict("현재 비밀 마니또가 없어요.");
-      // 공용 덱 우선 → 없으면 타인 보유 카드 강제 소환
-      const allManitoCards = must(
-        await db().from("hint_cards").select("*").eq("session_id", session.id).eq("subject_id", myManito.id),
-        "lamp light cards",
-      ) as HintCardRow[];
-      const inDeck = allManitoCards.filter((c) => c.owner_id === null);
-      const ownedByOthers = allManitoCards.filter((c) => c.owner_id !== null && !myTeamIds.includes(c.owner_id));
-      const picked = inDeck.length > 0 ? pickRandom(inDeck) : ownedByOthers.length > 0 ? pickRandom(ownedByOthers) : null;
-      if (!picked) {
+      const innocents = shuffle(
+        all.filter((p) => !myTeamIds.includes(p.id) && p.id !== myManito.id),
+      ).slice(0, 3);
+      if (innocents.length === 0) {
         await grantReward(session.id, me.id, "SPECIAL", "등불 켜기 대체 보상");
-        message = "🔦 내 마니또의 모든 힌트를 이미 보유 중이라 특수 보상 선택권 1개로 대체되었어요!";
+        message = "🔦 소거할 다른 후보가 없어 특수 보상 선택권 1개로 대체되었어요!";
       } else {
-        const prevOwner = picked.owner_id;
-        must(
-          await db()
-            .from("hint_cards")
-            .update({ owner_id: me.id, acquired_via: "ITEM", is_team_badge: me.team_leader_id !== null, updated_at: new Date().toISOString() })
-            .eq("id", picked.id),
-          "lamp light claim",
-        );
-        if (prevOwner) {
-          await notify(session.id, prevOwner, "ITEM_STOLEN", "🔦 누군가의 '등불 켜기'로 보유 중이던 힌트 카드 1장이 소환되었습니다!");
-        }
-        message = "🔦 등불 켜기 발동! 내 비밀 마니또의 미공개 힌트 1장을 확정 획득했습니다!";
+        const names = innocents.map((p) => p.name).join(", ");
+        message = `🔦 등불 켜기 발동! 「${names}」님은 나를 섬기는 비밀 마니또가 아닙니다!`;
+        await notify(session.id, me.id, "LAMP_LIGHT_HINT", message);
       }
       break;
     }

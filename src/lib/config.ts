@@ -210,8 +210,8 @@ export const ITEMS_CATALOG: Record<ItemCode, ItemDef> = {
     grade: "SR",
     emoji: "🔦",
     name: "등불 켜기",
-    category: "추리",
-    description: "공용 덱의 내 비밀 마니또 힌트 1장 확정 획득 (덱에 없으면 타인 보유 카드 1장 강제 소환).",
+    category: "용의자 소거",
+    description: "나를 섬기는 비밀 마니또가 아닌 무고한 참가자 최대 3명을 즉시 밝혀 소거해 줍니다!",
     maxStock: 1,
   },
   SOLOMON_WISDOM: {

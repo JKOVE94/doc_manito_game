@@ -112,8 +112,10 @@ export interface RadarEntryView {
   selfieUrl: string | null;
   /** 구름기둥 사용 중이면 null */
   totalHintCount: number | null;
-  /** 나를 섬기는 비밀 마니또의 힌트 보유 개수 (구름기둥이면 null) */
+  /** 나를 섬기는 비밀 마니또의 힌트 보유 개수 (미노출) */
   myManitoHintCount: number | null;
+  /** 내 팀이 보유한 이 참가자에 대한 힌트 카드 개수 (3장+ 시 꼬리잡기 시도 가능) */
+  myHintsAboutCount: number;
   isTeamMate: boolean;
   isAway: boolean;
   /** 불기둥 활성화 시 내 마니또의 면역 여부 감지(내 마니또 본인인지는 비공개) */

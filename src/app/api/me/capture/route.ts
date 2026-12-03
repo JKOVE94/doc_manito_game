@@ -6,5 +6,6 @@ export const POST = handle(async (req: Request) => {
   const participantId = await requireParticipantId();
   const body = await readJson(req);
   const guessedId = str(body, "guessedId", { min: 1, max: 60 });
-  return attemptCapture(participantId, guessedId);
+  const photoPath = str(body, "photoPath", { min: 1, max: 300 });
+  return attemptCapture(participantId, guessedId, photoPath);
 });

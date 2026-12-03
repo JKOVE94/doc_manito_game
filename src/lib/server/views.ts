@@ -139,9 +139,6 @@ export async function buildParticipantState(participantId: string): Promise<Part
 
   // 내 팀 통합 힌트 카드 목록 ([팀] 배지 자동 포함)
   const myTeamCards = allCards.filter((c) => c.owner_id !== null && myTeamIds.includes(c.owner_id));
-  const myManitoHintCount = myManito
-    ? myTeamCards.filter((c) => c.subject_id === myManito.id).length
-    : 0;
   const teamHintCards = myTeamCards.map((c) => ({
     id: c.id,
     targetLabel: cardLabelForMe(c.subject_id),
@@ -163,18 +160,20 @@ export async function buildParticipantState(participantId: string): Promise<Part
     ).length;
   }
 
-  // 전체 유저 리스트 레이더 (총 힌트 수만 표기 — 내 마니또 힌트 수는 유추 방지를 위해 미노출)
+  // 전체 유저 리스트 레이더 (총 힌트 수 + 내 팀이 보유한 해당 인물 힌트 수)
   const radar = all
     .filter((p) => p.id !== me.id)
     .map((p) => {
       const isCloaked = !!p.cloaked_until && Date.parse(p.cloaked_until) > now;
       const pCards = allCards.filter((c) => c.owner_id === p.id);
+      const myHintsAboutCount = myTeamCards.filter((c) => c.subject_id === p.id).length;
       return {
         id: p.id,
         name: p.name,
         selfieUrl: p.selfie_path ? photoUrls.get(p.selfie_path) ?? null : null,
         totalHintCount: isCloaked ? null : pCards.length,
         myManitoHintCount: null,
+        myHintsAboutCount,
         isTeamMate: myTeamIds.includes(p.id),
         isAway: awaySince(awayMap.get(p.id)) !== null,
       };
@@ -368,7 +367,7 @@ export async function buildParticipantState(participantId: string): Promise<Part
     1,
     Math.min(CAPTURE_MAX_REQUIRED_HINTS, CAPTURE_REQUIRED_HINTS + (myTeamIds.length - 1)) + me.required_hints_delta,
   );
-  const canCapture = myManitoHintCount >= requiredHintsToCapture;
+  const canCapture = radar.some((r) => !r.isTeamMate && r.myHintsAboutCount >= requiredHintsToCapture);
   const lastAiTs = myAi[0]?.created_at ? Date.parse(myAi[0].created_at) : 0;
   const aiCooldownMs = lastAiTs + AI_COOLDOWN_SEC * 1000;
   const aiCooldownUntil = aiCooldownMs > now ? new Date(aiCooldownMs).toISOString() : null;

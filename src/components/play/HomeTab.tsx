@@ -18,7 +18,6 @@ export function HomeTab({
   nowMs: number;
 }) {
   const [selectedSuspect, setSelectedSuspect] = useState<string>("");
-  const [confirmCapture, setConfirmCapture] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [uploadingCapturePhoto, setUploadingCapturePhoto] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
@@ -36,25 +35,27 @@ export function HomeTab({
     ? Math.max(0, Math.ceil((Date.parse(state.me.immuneUntil) - nowMs) / 60_000))
     : 0;
 
-  const canAttemptCapture = state.me.canCapture && cooldownLeftSec === 0;
-
+  const reqHints = state.me.requiredHintsToCapture;
   const candidates = state.radar.filter((r) => !r.isTeamMate);
+  const readyCandidates = candidates.filter((c) => c.myHintsAboutCount >= reqHints);
+  const pickedCandidate = candidates.find((c) => c.id === selectedSuspect) ?? null;
 
-  const handleCapture = async () => {
+  const handleCaptureWithPhoto = async (file: File) => {
     if (!selectedSuspect) return;
     setCapturing(true);
     setErr(null);
     setFeedback(null);
     try {
+      const photoPath = await uploadMissionPhoto(file);
       const res = await api<{ result: string; message: string }>("/api/me/capture", {
         guessedId: selectedSuspect,
+        photoPath,
       });
       setFeedback(res.message);
-      setConfirmCapture(false);
       setSelectedSuspect("");
       await refresh();
     } catch (e) {
-      setErr(e instanceof ApiRequestError ? e.message : "지목 처리에 실패했어요.");
+      setErr(e instanceof ApiRequestError || e instanceof Error ? e.message : "꼬리잡기 시도에 실패했어요.");
     } finally {
       setCapturing(false);
     }
@@ -367,7 +368,7 @@ export function HomeTab({
         </FoldableCard>
       )}
 
-      {/* 꼬리잡기 지목 카드 (접기/펼치기 — 내 마니또 힌트 개수 비공개) */}
+      {/* 꼬리잡기 지목 카드 (접기/펼치기 — 대상별 3장+ 힌트 보유 시 활성화, 사진 촬영 후 결과 공개) */}
       <FoldableCard
         title="🎯 꼬리잡기 (내 비밀 마니또)"
         badge={
@@ -375,10 +376,10 @@ export function HomeTab({
             <Badge tone="danger">
               ⏳ {Math.floor(cooldownLeftSec / 60)}:{String(cooldownLeftSec % 60).padStart(2, "0")}
             </Badge>
-          ) : state.me.canCapture ? (
-            <Badge tone="accent">🔓 지목 가능!</Badge>
+          ) : readyCandidates.length > 0 ? (
+            <Badge tone="accent">🔓 시도 가능 ({readyCandidates.length}명)</Badge>
           ) : (
-            <Badge tone="neutral">🔒 힌트 수집 중</Badge>
+            <Badge tone="neutral">🔒 힌트 {reqHints}장 필요</Badge>
           )
         }
         summary={
@@ -386,12 +387,12 @@ export function HomeTab({
             <span className="font-semibold text-danger">
               오답 쿨타임 {Math.floor(cooldownLeftSec / 60)}분 {cooldownLeftSec % 60}초 남음 · 펼쳐서 비밀 마니또에게 메시지 보내기
             </span>
-          ) : state.me.canCapture ? (
+          ) : readyCandidates.length > 0 ? (
             <span className="font-semibold text-accent">
-              힌트 조건 달성! 펼쳐서 내 비밀 마니또를 지목해 보세요!
+              힌트 {reqHints}장+ 모은 인물 {readyCandidates.length}명! 펼쳐서 함께 사진을 찍고 꼬리잡기를 시도해 보세요!
             </span>
           ) : (
-            <span>내 비밀 마니또에게 메시지를 보내거나 힌트가 모이면 지목할 수 있어요.</span>
+            <span>특정 인물의 힌트를 {reqHints}장 이상 모으면 그 인물과 투샷을 찍어 꼬리잡기를 시도할 수 있어요.</span>
           )
         }
       >
@@ -420,60 +421,74 @@ export function HomeTab({
           </div>
         </form>
         <p className="mb-3 text-xs text-ink-soft">
-          나를 섬기는 비밀 마니또를 맞히고 함께 인증샷을 찍으면 한 팀이 됩니다! 오답 시 1→2→3분씩 쿨타임이 늘어나요.
+          힌트를 <strong className="text-ink">{reqHints}장 이상</strong> 모은 인물을 선택하고{" "}
+          <strong className="text-ink">둘이 함께 인증샷을 찍어 제출</strong>해야 결과가 공개됩니다! (오답 시 1→2→3분씩 쿨타임)
         </p>
 
         {cooldownLeftSec > 0 ? (
           <div className="rounded-xl bg-danger/10 p-3 text-center text-sm font-bold text-danger">
             ⏳ 오답 쿨타임 남음: {Math.floor(cooldownLeftSec / 60)}분 {cooldownLeftSec % 60}초
           </div>
-        ) : !canAttemptCapture ? (
-          <div className="rounded-xl bg-surface-2 p-3 text-center text-xs font-medium text-ink-soft">
-            가챠나 1:1 교환으로 내 비밀 마니또 힌트를 충분히 모으면 지목 버튼이 자동으로 열려요!
-          </div>
         ) : (
           <div className="space-y-3">
             <div className="grid grid-cols-3 gap-1.5">
               {candidates.map((c) => {
+                const unlocked = c.myHintsAboutCount >= reqHints;
                 const picked = selectedSuspect === c.id;
                 return (
                   <button
                     key={c.id}
                     type="button"
-                    onClick={() => {
-                      setSelectedSuspect(c.id);
-                      setConfirmCapture(false);
-                    }}
-                    className={`min-h-11 rounded-xl border px-2 text-xs font-semibold transition ${
-                      picked ? "border-brand bg-brand text-brand-ink" : "border-line bg-surface-2 text-ink"
+                    disabled={!unlocked}
+                    onClick={() => setSelectedSuspect(picked ? "" : c.id)}
+                    className={`flex min-h-12 flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs transition ${
+                      !unlocked
+                        ? "cursor-not-allowed border-line bg-surface-2/50 text-ink-soft opacity-50"
+                        : picked
+                          ? "border-brand bg-brand font-extrabold text-white"
+                          : "border-accent/50 bg-accent/10 font-bold text-ink hover:brightness-95"
                     }`}
                   >
-                    {c.name}
+                    <span className="truncate max-w-full">{c.name}</span>
+                    <span className={`text-[10px] ${picked ? "text-white/90" : unlocked ? "text-accent" : "text-ink-soft"}`}>
+                      {unlocked ? `🔓 ${c.myHintsAboutCount}/${reqHints}` : `🔒 ${c.myHintsAboutCount}/${reqHints}`}
+                    </span>
                   </button>
                 );
               })}
             </div>
 
-            {selectedSuspect && !confirmCapture && (
-              <Button className="w-full" onClick={() => setConfirmCapture(true)}>
-                🎯 {candidates.find((c) => c.id === selectedSuspect)?.name}님 지목하기
-              </Button>
-            )}
-
-            {selectedSuspect && confirmCapture && (
-              <div className="rounded-xl border border-danger/40 bg-danger/5 p-3">
-                <p className="mb-2 text-xs font-semibold text-danger">
-                  정말 <strong>{candidates.find((c) => c.id === selectedSuspect)?.name}</strong>님을 내 비밀 마니또로
-                  지목할까요? (틀리면 쿨타임 + 상대에게 알림!)
+            {pickedCandidate ? (
+              <div className="rounded-xl border border-brand/40 bg-brand/5 p-3">
+                <p className="mb-2 text-xs font-semibold text-ink">
+                  <strong className="text-brand">{pickedCandidate.name}</strong>님과 만나{" "}
+                  <strong>둘이 함께 투샷</strong>을 찍어 올리면 꼬리잡기 결과가 바로 공개됩니다!
                 </p>
-                <div className="flex gap-2">
-                  <Button variant="danger" loading={capturing} onClick={handleCapture} className="flex-1">
-                    확정 지목!
-                  </Button>
-                  <Button variant="secondary" onClick={() => setConfirmCapture(false)} className="flex-1">
-                    취소
-                  </Button>
-                </div>
+                <label className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-brand px-4 text-sm font-extrabold text-white transition active:scale-[0.98]">
+                  {capturing
+                    ? "인증샷 확인 및 판정 중…"
+                    : `📷 ${pickedCandidate.name}님과 함께 투샷 찍어 꼬리잡기 시도`}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="user"
+                    disabled={capturing}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleCaptureWithPhoto(f);
+                      e.target.value = "";
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            ) : readyCandidates.length === 0 ? (
+              <div className="rounded-xl bg-surface-2 p-2.5 text-center text-xs text-ink-soft">
+                아직 힌트를 {reqHints}장 이상 모은 인물이 없어요. 가챠나 1:1 교환으로 카드를 모아보세요!
+              </div>
+            ) : (
+              <div className="rounded-xl bg-surface-2 p-2.5 text-center text-xs text-ink-soft">
+                🔓 활성화된 인물을 선택해 투샷 꼬리잡기를 시도해 보세요!
               </div>
             )}
           </div>
