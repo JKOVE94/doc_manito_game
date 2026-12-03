@@ -6,6 +6,7 @@ import { api, ApiRequestError } from "@/lib/client/api";
 import { uploadSelfiePhoto } from "@/lib/client/upload";
 import type { ParticipantState } from "@/lib/types";
 import { Badge, Button, Card, ErrorText, Input, SectionTitle } from "@/components/ui";
+import { StoryContent } from "./StoryModal";
 
 export function PrepView({
   state,
@@ -78,6 +79,11 @@ export function PrepView({
 
   return (
     <div className="space-y-4 pb-8">
+      <Card>
+        <SectionTitle>🎭 게임 스토리: 은밀한 섬김, 들키면 동역자!</SectionTitle>
+        <StoryContent />
+      </Card>
+
       <Card>
         <SectionTitle
           right={<Badge tone={hasSelfie ? "accent" : "warn"}>{hasSelfie ? "등록 완료" : "필수"}</Badge>}

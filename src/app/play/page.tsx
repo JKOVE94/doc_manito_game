@@ -15,6 +15,7 @@ import { TradeTab } from "@/components/play/TradeTab";
 import { HostTab } from "@/components/play/HostTab";
 import { EndingView } from "@/components/play/EndingView";
 import { ShuffleReveal } from "@/components/play/ShuffleReveal";
+import { StoryModal } from "@/components/play/StoryModal";
 import { DangerousManitoGame } from "@/components/games/DangerousManitoGame";
 import { JosephStorehouseGame } from "@/components/games/JosephStorehouseGame";
 
@@ -29,6 +30,7 @@ export default function PlayPage() {
   const [awayLoading, setAwayLoading] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [revealDoneKey, setRevealDoneKey] = useState<string | null>(null);
+  const [showStory, setShowStory] = useState(false);
   const [toasts, setToasts] = useState<NotificationView[]>([]);
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
 
@@ -171,6 +173,8 @@ export default function PlayPage() {
         />
       )}
 
+      {showStory && <StoryModal onClose={() => setShowStory(false)} />}
+
       {/* 상단 고정 헤더 */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-line bg-surface/95 px-4 py-3 backdrop-blur">
         <div className="flex items-center gap-2 min-w-0">
@@ -179,6 +183,13 @@ export default function PlayPage() {
           {state.me.isAway && <Badge tone="warn">자리비움</Badge>}
         </div>
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowStory(true)}
+            className="min-h-9 rounded-lg border border-line bg-surface-2 px-2 text-xs font-semibold text-ink"
+          >
+            📖 스토리
+          </button>
           {state.session.status === "ACTIVE" && (
             <button
               type="button"
