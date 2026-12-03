@@ -87,7 +87,7 @@ function scenarioFor(game: Pick<JsGameRow, "scenario_set" | "round_no">) {
   return list[Math.min(Math.max(game.round_no, 1), 6) - 1]!;
 }
 
-/** 요셉의 창고 새 게임 시작: 4팀 균등 배분 + 소수 인원 팀 +200 달란트 자동 보정 */
+/** 요셉의 창고 새 게임 시작: 인원 비례 3~4인 1조 유동 편성 + 소수 인원 팀 +200 달란트 자동 보정 */
 export async function startJsGame() {
   const session = await getSession();
   if (session.status !== "ACTIVE") throw conflict("본게임이 진행 중일 때만 시작할 수 있어요.");
@@ -115,13 +115,14 @@ export async function startJsGame() {
     "create js game",
   ) as JsGameRow;
 
-  // 4개 가문 균등 배분
+  // 인원 비례 3~4인 1조 가문 유동 편성 (최소 2팀 ~ 최대 8팀)
+  const teamCount = Math.max(2, Math.min(JOSEPH_HOUSE_NAMES.length, Math.ceil(all.length / 4)));
   const shuffled = shuffle(all);
-  const buckets: ParticipantRow[][] = [[], [], [], []];
-  shuffled.forEach((p, idx) => buckets[idx % 4]!.push(p));
+  const buckets: ParticipantRow[][] = Array.from({ length: teamCount }, () => []);
+  shuffled.forEach((p, idx) => buckets[idx % teamCount]!.push(p));
   const maxTeamSize = Math.max(...buckets.map((b) => b.length));
 
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < teamCount; i++) {
     const members = buckets[i]!;
     const bonus = members.length < maxTeamSize ? 200 : 0;
     const team = mustOne(
@@ -129,7 +130,7 @@ export async function startJsGame() {
         .from("js_teams")
         .insert({
           game_id: game.id,
-          house_name: JOSEPH_HOUSE_NAMES[i]!,
+          house_name: JOSEPH_HOUSE_NAMES[i] ?? `가문 ${i + 1}`,
           member_count: members.length,
           initial_bonus: bonus,
           cash: 1000 + bonus,
@@ -156,7 +157,12 @@ export async function startJsGame() {
       .eq("id", session.id),
     "activate js game",
   );
-  await notify(session.id, null, "JS_STARTED", "🌾 요셉의 창고가 시작되었습니다! 4개 가문이 배정되었으니 게임 탭을 확인하세요.");
+  await notify(
+    session.id,
+    null,
+    "JS_STARTED",
+    `🌾 요셉의 창고가 시작되었습니다! ${teamCount}개 가문(3~4인 1조)이 배정되었으니 게임 탭을 확인하세요.`,
+  );
   await bump(session.id);
   return game;
 }

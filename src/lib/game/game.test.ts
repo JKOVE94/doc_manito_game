@@ -81,8 +81,8 @@ describe("v3 게임 설정 불변식", () => {
     expect(PROFILE_QUESTIONS.find((q) => q.index === 9)?.label).toBe("좋아하는 찬양");
   });
 
-  it("15명 × 10문항 = 최대 150장 유한 덱", () => {
-    expect(MAX_PARTICIPANTS * HINT_QUESTION_INDICES.length).toBe(150);
+  it("30명 × 10문항 = 최대 300장 유한 덱", () => {
+    expect(MAX_PARTICIPANTS * HINT_QUESTION_INDICES.length).toBe(300);
   });
 
   it("사진 미션은 16종 (멀리/단체 타깃 포함 7종 + 간접 섬김·연막 9종)", () => {

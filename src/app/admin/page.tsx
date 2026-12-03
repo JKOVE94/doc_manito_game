@@ -161,7 +161,7 @@ export default function AdminPage() {
 
         {/* 2. 참가자 표 + 진행자 권한(is_host) 지정 */}
         <Card>
-          <SectionTitle right={<Badge>{state.participants.length} / 15명</Badge>}>
+          <SectionTitle right={<Badge>{state.participants.length} / 30명</Badge>}>
             참가자 관리 (진행자 권한 부여)
           </SectionTitle>
           <div className="space-y-2">
@@ -256,7 +256,7 @@ export default function AdminPage() {
         {/* 5. 리허설 테스트 도구 (READY: 봇 추가 / ACTIVE: 봇 교환 수락·힌트 지급·우승 보상 지급) */}
         {state.session.status === "READY" && (
           <Card>
-            <SectionTitle>🧪 테스트 도구 (15명 리허설)</SectionTitle>
+            <SectionTitle>🧪 테스트 도구 (최대 30명 리허설)</SectionTitle>
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="secondary"

@@ -398,7 +398,7 @@ export function JosephStorehouseGame({
           </Card>
 
           <Card>
-            <SectionTitle>🏆 실시간 4개 가문 순위</SectionTitle>
+            <SectionTitle>🏆 실시간 가문 순위</SectionTitle>
             <div className="space-y-2">
               {game.rankings.map((t, idx) => (
                 <div key={t.id} className="flex items-center justify-between rounded-xl bg-surface-2 px-3 py-2 text-xs">

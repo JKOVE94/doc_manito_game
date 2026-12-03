@@ -242,7 +242,7 @@ export function HomeTab({
                       className="flex-col gap-0.5 px-2 py-2 text-xs leading-tight whitespace-normal"
                     >
                       <span className="font-bold">{hintTitle}</span>
-                      <span className="text-[10px] font-medium text-ink-soft">150장 덱 뽑기</span>
+                      <span className="text-[10px] font-medium text-ink-soft">공용 덱 뽑기</span>
                     </Button>
                   </div>
                 </div>

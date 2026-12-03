@@ -1,8 +1,8 @@
 import type { ItemCode, ItemDef, JsResource, PhotoMissionDef, ProfileQuestionDef } from "@/lib/types";
 
-/** 참가 인원 범위 (최소 4명 ~ 최대 15명) */
+/** 참가 인원 범위 (최소 4명 ~ 최대 30명) */
 export const MIN_PARTICIPANTS = 4;
-export const MAX_PARTICIPANTS = 15;
+export const MAX_PARTICIPANTS = 30;
 
 /** 사진 Storage 버킷 (Supabase 비공개 버킷) */
 export const PHOTO_BUCKET = "party-photos";
@@ -452,7 +452,16 @@ export const GENERAL_QUIZ_BANK: GeneralQuizTemplate[] = [
 // 미니게임 2: 요셉의 창고 시나리오 & 상수
 // ---------------------------------------------------------------------
 
-export const JOSEPH_HOUSE_NAMES = ["고센 가문", "멤피스 가문", "온 가문", "라암셋 가문"] as const;
+export const JOSEPH_HOUSE_NAMES = [
+  "고센 가문",
+  "멤피스 가문",
+  "온 가문",
+  "라암셋 가문",
+  "비돔 가문",
+  "소안 가문",
+  "테베 가문",
+  "헬리오 가문",
+] as const;
 
 export const JOSEPH_PHASE_SEC = {
   SHOP: 45,
