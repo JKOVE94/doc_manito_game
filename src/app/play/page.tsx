@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client/api";
+import { vibrateDevice } from "@/lib/client/fx";
 import { useLiveState } from "@/lib/client/useLiveState";
-import type { ParticipantState } from "@/lib/types";
+import type { NotificationView, ParticipantState } from "@/lib/types";
 import { Badge, Button, Card } from "@/components/ui";
 import { PrepView } from "@/components/play/PrepView";
 import { HomeTab } from "@/components/play/HomeTab";
@@ -28,12 +29,47 @@ export default function PlayPage() {
   const [awayLoading, setAwayLoading] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [revealDoneKey, setRevealDoneKey] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<NotificationView[]>([]);
+  const seenNotifIdsRef = useRef<Set<string> | null>(null);
 
   // 1초 타이머 틱 (서버 시각 오프셋 반영)
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now() + clockOffsetMs), 1000);
     return () => clearInterval(id);
   }, [clockOffsetMs]);
+
+  // 새 알림 도착 시 어느 탭에 있든 전역 토스트 표시 (최초 로드는 스킵)
+  useEffect(() => {
+    if (!state) return;
+    const list = state.notifications;
+    if (seenNotifIdsRef.current === null) {
+      seenNotifIdsRef.current = new Set(list.map((n) => n.id));
+      return;
+    }
+    const fresh = list.filter((n) => !seenNotifIdsRef.current!.has(n.id));
+    if (fresh.length === 0) return;
+    for (const n of fresh) seenNotifIdsRef.current.add(n.id);
+
+    const hasMajor = fresh.some((n) =>
+      ["CAPTURE_SUCCESS", "BABYLON_SHUFFLE", "CAPTURE_MISS_ALERT", "IMMUNE_DEFENSE", "JS_REVELATION", "GAME_FINISHED"].includes(
+        n.kind,
+      ),
+    );
+    if (hasMajor) vibrateDevice([120, 60, 120]);
+
+    const tAdd = setTimeout(() => {
+      setToasts((prev) => [...fresh.slice(0, 3), ...prev].slice(0, 3));
+    }, 0);
+    const idsToDismiss = new Set(fresh.map((n) => n.id));
+    const tClear = setTimeout(() => {
+      setToasts((prev) => prev.filter((x) => !idsToDismiss.has(x.id)));
+    }, 6500);
+
+    return () => {
+      clearTimeout(tAdd);
+      clearTimeout(tClear);
+    };
+  }, [state]);
 
   // 401 시 입장 화면으로 이동
   useEffect(() => {
@@ -156,6 +192,42 @@ export default function PlayPage() {
           </button>
         </div>
       </header>
+
+      {/* 전역 실시간 알림 토스트 (어느 탭에 있든 꼬리잡기·팀 합류·교환·속보 즉시 확인) */}
+      {toasts.length > 0 && (
+        <div className="pointer-events-none fixed left-1/2 top-16 z-50 flex w-full max-w-md -translate-x-1/2 flex-col gap-2 px-3">
+          {toasts.map((n) => {
+            const isMajor = [
+              "CAPTURE_SUCCESS",
+              "BABYLON_SHUFFLE",
+              "CAPTURE_MISS_ALERT",
+              "IMMUNE_DEFENSE",
+              "JS_REVELATION",
+              "GAME_FINISHED",
+            ].includes(n.kind);
+            return (
+              <div
+                key={n.id}
+                className={`pointer-events-auto flex items-start justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-bold shadow-lg backdrop-blur ${
+                  isMajor
+                    ? "border-brand bg-brand text-white"
+                    : "border-line bg-surface/95 text-ink"
+                }`}
+              >
+                <span className="leading-snug">{n.message}</span>
+                <button
+                  type="button"
+                  aria-label="알림 닫기"
+                  onClick={() => setToasts((prev) => prev.filter((x) => x.id !== n.id))}
+                  className="shrink-0 rounded-md px-1 text-xs opacity-80 hover:opacity-100"
+                >
+                  ✕
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* 메인 콘텐츠 */}
       <main className="flex-1 px-4 pt-4 pb-24">
