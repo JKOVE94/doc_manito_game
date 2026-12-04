@@ -186,6 +186,10 @@ export async function attemptCapture(participantId: string, guessedId: string, p
   if (!me) throw unauthorized();
 
   const myLeaderId = leaderOf(me);
+  if (me.id !== myLeaderId) {
+    const leaderName = all.find((p) => p.id === myLeaderId)?.name ?? "팀 머리";
+    throw forbidden(`꼬리잡기(투샷 촬영·지목)는 우리 팀 머리(${leaderName}님)만 시도할 수 있어요!`);
+  }
   const myTeamIds = teamMemberIds(all, me.id);
   if (myTeamIds.includes(guessedId)) throw badRequest("나 자신이나 같은 팀원은 지목할 수 없어요.");
   const guessed = all.find((p) => p.id === guessedId);
@@ -543,6 +547,10 @@ export async function completeCaptureWithPhoto(participantId: string, missionId:
 
   const now = Date.now();
   const myLeaderId = leaderOf(me);
+  if (me.id !== myLeaderId) {
+    const leaderName = all.find((p) => p.id === myLeaderId)?.name ?? "팀 머리";
+    throw forbidden(`꼬리잡기(투샷 촬영·지목)는 우리 팀 머리(${leaderName}님)만 시도할 수 있어요!`);
+  }
   const myTeamIds = teamMemberIds(all, me.id);
   const caughtLeaderId = leaderOf(actualManito);
   const caughtTeamIds = teamMemberIds(all, caughtLeaderId);

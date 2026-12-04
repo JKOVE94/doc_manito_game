@@ -36,6 +36,9 @@ export function HomeTab({
     : 0;
 
   const reqHints = state.me.requiredHintsToCapture;
+  const isTeamLeader = !state.me.teamLeaderId || state.me.teamLeaderId === state.me.id;
+  const teamLeaderName =
+    state.me.teamMembers.find((m) => m.isLeader)?.name ?? state.me.name;
   const candidates = state.radar.filter((r) => !r.isTeamMate);
   const readyCandidates = candidates.filter((c) => c.myHintsAboutCount >= reqHints);
   const pickedCandidate = candidates.find((c) => c.id === selectedSuspect) ?? null;
@@ -368,11 +371,17 @@ export function HomeTab({
         </FoldableCard>
       )}
 
-      {/* 꼬리잡기 지목 카드 (접기/펼치기 — 대상별 3장+ 힌트 보유 시 활성화, 사진 촬영 후 결과 공개) */}
+      {/* 꼬리잡기 지목 카드 (접기/펼치기 — 팀 머리만 투샷 촬영·지목 가능, 꼬리 팀원은 힌트·추리 지원) */}
       <FoldableCard
-        title="🎯 꼬리잡기 (내 비밀 마니또)"
+        title={
+          state.me.teamMembers.length > 1
+            ? "🎯 꼬리잡기 (다음 꼬리 추격)"
+            : "🎯 꼬리잡기 (내 비밀 마니또)"
+        }
         badge={
-          cooldownLeftSec > 0 ? (
+          !isTeamLeader ? (
+            <Badge tone="brand">🤝 머리: {teamLeaderName}</Badge>
+          ) : cooldownLeftSec > 0 ? (
             <Badge tone="danger">
               ⏳ {Math.floor(cooldownLeftSec / 60)}:{String(cooldownLeftSec % 60).padStart(2, "0")}
             </Badge>
@@ -383,7 +392,11 @@ export function HomeTab({
           )
         }
         summary={
-          cooldownLeftSec > 0 ? (
+          !isTeamLeader ? (
+            <span>
+              우리 팀 머리(<strong className="text-ink">{teamLeaderName}</strong>님)가 다음 꼬리를 투샷으로 잡을 수 있도록 힌트·추리를 도와주세요!
+            </span>
+          ) : cooldownLeftSec > 0 ? (
             <span className="font-semibold text-danger">
               오답 쿨타임 {Math.floor(cooldownLeftSec / 60)}분 {cooldownLeftSec % 60}초 남음 · 펼쳐서 비밀 마니또에게 메시지 보내기
             </span>
@@ -420,78 +433,96 @@ export function HomeTab({
             </Button>
           </div>
         </form>
-        <p className="mb-3 text-xs text-ink-soft">
-          힌트를 <strong className="text-ink">{reqHints}장 이상</strong> 모은 인물을 선택하고{" "}
-          <strong className="text-ink">둘이 함께 인증샷을 찍어 제출</strong>해야 결과가 공개됩니다! (오답 시 1→2→3분씩 쿨타임)
-        </p>
 
-        {cooldownLeftSec > 0 ? (
-          <div className="rounded-xl bg-danger/10 p-3 text-center text-sm font-bold text-danger">
-            ⏳ 오답 쿨타임 남음: {Math.floor(cooldownLeftSec / 60)}분 {cooldownLeftSec % 60}초
+        {!isTeamLeader ? (
+          <div className="rounded-xl border border-brand/30 bg-brand/5 p-3 text-xs leading-relaxed text-ink">
+            <p className="font-bold text-brand">👑 팀 머리({teamLeaderName}님) 전용 꼬리잡기</p>
+            <p className="mt-1 text-ink-soft">
+              꼬리잡기 투샷 촬영과 지목은 우리 팀 머리(<strong className="text-ink">{teamLeaderName}님</strong>)가 직접 진행해요!
+              내가 모은 힌트 카드는 팀 전체로 자동 합산되니, 다음 꼬리(꼬리의 꼬리)를 잡을 수 있도록 힌트 수집과 추리를 함께 도와주세요.
+            </p>
           </div>
         ) : (
-          <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-1.5">
-              {candidates.map((c) => {
-                const unlocked = c.myHintsAboutCount >= reqHints;
-                const picked = selectedSuspect === c.id;
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    disabled={!unlocked}
-                    onClick={() => setSelectedSuspect(picked ? "" : c.id)}
-                    className={`flex min-h-12 flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs transition ${
-                      !unlocked
-                        ? "cursor-not-allowed border-line bg-surface-2/50 text-ink-soft opacity-50"
-                        : picked
-                          ? "border-brand bg-brand font-extrabold text-white"
-                          : "border-accent/50 bg-accent/10 font-bold text-ink hover:brightness-95"
-                    }`}
-                  >
-                    <span className="truncate max-w-full">{c.name}</span>
-                    <span className={`text-[10px] ${picked ? "text-white/90" : unlocked ? "text-accent" : "text-ink-soft"}`}>
-                      {unlocked ? `🔓 ${c.myHintsAboutCount}/${reqHints}` : `🔒 ${c.myHintsAboutCount}/${reqHints}`}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {pickedCandidate ? (
-              <div className="rounded-xl border border-brand/40 bg-brand/5 p-3">
-                <p className="mb-2 text-xs font-semibold text-ink">
-                  <strong className="text-brand">{pickedCandidate.name}</strong>님과 만나{" "}
-                  <strong>둘이 함께 투샷</strong>을 찍어 올리면 꼬리잡기 결과가 바로 공개됩니다!
-                </p>
-                <label className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-brand px-4 text-sm font-extrabold text-white transition active:scale-[0.98]">
-                  {capturing
-                    ? "인증샷 확인 및 판정 중…"
-                    : `📷 ${pickedCandidate.name}님과 함께 투샷 찍어 꼬리잡기 시도`}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="user"
-                    disabled={capturing}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) void handleCaptureWithPhoto(f);
-                      e.target.value = "";
-                    }}
-                    className="hidden"
-                  />
-                </label>
-              </div>
-            ) : readyCandidates.length === 0 ? (
-              <div className="rounded-xl bg-surface-2 p-2.5 text-center text-xs text-ink-soft">
-                아직 힌트를 {reqHints}장 이상 모은 인물이 없어요. 가챠나 1:1 교환으로 카드를 모아보세요!
-              </div>
-            ) : (
-              <div className="rounded-xl bg-surface-2 p-2.5 text-center text-xs text-ink-soft">
-                🔓 활성화된 인물을 선택해 투샷 꼬리잡기를 시도해 보세요!
+          <>
+            {state.me.teamMembers.length > 1 && (
+              <div className="mb-2.5 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2 text-xs font-semibold text-accent">
+                👑 팀 머리 모드: 잡은 꼬리의 다음 꼬리를 머리가 직접 투샷으로 찍어 잡으세요! (팀원 전체 힌트 합산 적용)
               </div>
             )}
-          </div>
+            <p className="mb-3 text-xs text-ink-soft">
+              힌트를 <strong className="text-ink">{reqHints}장 이상</strong> 모은 인물을 선택하고{" "}
+              <strong className="text-ink">둘이 함께 인증샷을 찍어 제출</strong>해야 결과가 공개됩니다! (오답 시 1→2→3분씩 쿨타임)
+            </p>
+
+            {cooldownLeftSec > 0 ? (
+              <div className="rounded-xl bg-danger/10 p-3 text-center text-sm font-bold text-danger">
+                ⏳ 오답 쿨타임 남음: {Math.floor(cooldownLeftSec / 60)}분 {cooldownLeftSec % 60}초
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-1.5">
+                  {candidates.map((c) => {
+                    const unlocked = c.myHintsAboutCount >= reqHints;
+                    const picked = selectedSuspect === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        disabled={!unlocked}
+                        onClick={() => setSelectedSuspect(picked ? "" : c.id)}
+                        className={`flex min-h-12 flex-col items-center justify-center rounded-xl border px-2 py-1.5 text-xs transition ${
+                          !unlocked
+                            ? "cursor-not-allowed border-line bg-surface-2/50 text-ink-soft opacity-50"
+                            : picked
+                              ? "border-brand bg-brand font-extrabold text-white"
+                              : "border-accent/50 bg-accent/10 font-bold text-ink hover:brightness-95"
+                        }`}
+                      >
+                        <span className="truncate max-w-full">{c.name}</span>
+                        <span className={`text-[10px] ${picked ? "text-white/90" : unlocked ? "text-accent" : "text-ink-soft"}`}>
+                          {unlocked ? `🔓 ${c.myHintsAboutCount}/${reqHints}` : `🔒 ${c.myHintsAboutCount}/${reqHints}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {pickedCandidate ? (
+                  <div className="rounded-xl border border-brand/40 bg-brand/5 p-3">
+                    <p className="mb-2 text-xs font-semibold text-ink">
+                      <strong className="text-brand">{pickedCandidate.name}</strong>님과 만나{" "}
+                      <strong>둘이 함께 투샷</strong>을 찍어 올리면 꼬리잡기 결과가 바로 공개됩니다!
+                    </p>
+                    <label className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-brand px-4 text-sm font-extrabold text-white transition active:scale-[0.98]">
+                      {capturing
+                        ? "인증샷 확인 및 판정 중…"
+                        : `📷 ${pickedCandidate.name}님과 함께 투샷 찍어 꼬리잡기 시도`}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="user"
+                        disabled={capturing}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) void handleCaptureWithPhoto(f);
+                          e.target.value = "";
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                ) : readyCandidates.length === 0 ? (
+                  <div className="rounded-xl bg-surface-2 p-2.5 text-center text-xs text-ink-soft">
+                    아직 힌트를 {reqHints}장 이상 모은 인물이 없어요. 가챠나 1:1 교환으로 카드를 모아보세요!
+                  </div>
+                ) : (
+                  <div className="rounded-xl bg-surface-2 p-2.5 text-center text-xs text-ink-soft">
+                    🔓 활성화된 인물을 선택해 투샷 꼬리잡기를 시도해 보세요!
+                  </div>
+                )}
+              </div>
+            )}
+          </>
         )}
       </FoldableCard>
 
