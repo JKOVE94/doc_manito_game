@@ -464,10 +464,10 @@ export const JOSEPH_HOUSE_NAMES = [
 ] as const;
 
 export const JOSEPH_PHASE_SEC = {
-  SHOP: 45,
-  NEGOTIATION: 90,
-  INVEST: 60,
-  RESULT: 15,
+  SHOP: 120,
+  NEGOTIATION: 210,
+  INVEST: 150,
+  RESULT: 35,
 } as const;
 
 export const JOSEPH_SHOP_COSTS = { 1: 100, 2: 250, 3: 500 } as const;

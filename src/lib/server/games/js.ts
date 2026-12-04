@@ -115,23 +115,62 @@ export async function startJsGame() {
     "create js game",
   ) as JsGameRow;
 
-  // 인원 비례 3~4인 1조 가문 유동 편성 (최소 2팀 ~ 최대 8팀)
-  const teamCount = Math.max(2, Math.min(JOSEPH_HOUSE_NAMES.length, Math.ceil(all.length / 4)));
-  const shuffled = shuffle(all);
-  const buckets: ParticipantRow[][] = Array.from({ length: teamCount }, () => []);
-  shuffled.forEach((p, idx) => buckets[idx % teamCount]!.push(p));
-  const maxTeamSize = Math.max(...buckets.map((b) => b.length));
+  // 기존 게임이 있으면 가문(팀) 구성을 그대로 유지! 최초 게임일 때만 3~4인 1조로 랜덤 편성
+  let teamSpecs: Array<{ houseName: string; members: ParticipantRow[] }> = [];
+  if (prev) {
+    const [prevTeamsRes, prevMembersRes] = await Promise.all([
+      db().from("js_teams").select("id, house_name").eq("game_id", prev.id),
+      db().from("js_members").select("team_id, participant_id").eq("game_id", prev.id),
+    ]);
+    const prevTeams = must(prevTeamsRes, "load prev js teams") as { id: string; house_name: string }[];
+    const prevMembers = must(prevMembersRes, "load prev js members") as { team_id: string; participant_id: string }[];
+    const byId = new Map(all.map((p) => [p.id, p]));
+    const assigned = new Set<string>();
 
-  for (let i = 0; i < teamCount; i++) {
-    const members = buckets[i]!;
-    const bonus = members.length < maxTeamSize ? 200 : 0;
+    if (prevTeams.length > 0) {
+      teamSpecs = prevTeams.map((pt) => {
+        const mems = prevMembers
+          .filter((pm) => pm.team_id === pt.id)
+          .map((pm) => byId.get(pm.participant_id))
+          .filter((p): p is ParticipantRow => !!p);
+        for (const m of mems) assigned.add(m.id);
+        return { houseName: pt.house_name, members: mems };
+      });
+      // 새로 합류한 참가자가 있으면 인원이 가장 적은 가문에 배정
+      for (const p of all) {
+        if (!assigned.has(p.id)) {
+          teamSpecs.sort((a, b) => a.members.length - b.members.length);
+          teamSpecs[0]!.members.push(p);
+        }
+      }
+      teamSpecs = teamSpecs.filter((t) => t.members.length > 0);
+    }
+  }
+
+  if (teamSpecs.length === 0) {
+    const teamCount = Math.max(2, Math.min(JOSEPH_HOUSE_NAMES.length, Math.ceil(all.length / 4)));
+    const shuffled = shuffle(all);
+    const buckets: ParticipantRow[][] = Array.from({ length: teamCount }, () => []);
+    shuffled.forEach((p, idx) => buckets[idx % teamCount]!.push(p));
+    teamSpecs = buckets.map((members, i) => ({
+      houseName: JOSEPH_HOUSE_NAMES[i] ?? `가문 ${i + 1}`,
+      members,
+    }));
+  }
+
+  const teamCount = teamSpecs.length;
+  const maxTeamSize = Math.max(...teamSpecs.map((b) => b.members.length));
+
+  const memberInserts: Array<{ game_id: string; team_id: string; participant_id: string }> = [];
+  for (const spec of teamSpecs) {
+    const bonus = spec.members.length < maxTeamSize ? 200 : 0;
     const team = mustOne(
       await db()
         .from("js_teams")
         .insert({
           game_id: game.id,
-          house_name: JOSEPH_HOUSE_NAMES[i] ?? `가문 ${i + 1}`,
-          member_count: members.length,
+          house_name: spec.houseName,
+          member_count: spec.members.length,
           initial_bonus: bonus,
           cash: 1000 + bonus,
         })
@@ -140,14 +179,13 @@ export async function startJsGame() {
       "create js team",
     ) as JsTeamRow;
 
-    if (members.length > 0) {
-      must(
-        await db()
-          .from("js_members")
-          .insert(members.map((m) => ({ game_id: game.id, team_id: team.id, participant_id: m.id }))),
-        "insert js members",
-      );
+    for (const m of spec.members) {
+      memberInserts.push({ game_id: game.id, team_id: team.id, participant_id: m.id });
     }
+  }
+
+  if (memberInserts.length > 0) {
+    must(await db().from("js_members").insert(memberInserts), "insert js members");
   }
 
   must(
@@ -513,7 +551,7 @@ export async function buildJsView(
   const memos = must(memosRes, "view js memos") as JsMemoRow[];
 
   const myMem = members.find((m) => m.participant_id === meId);
-  const myTeam = teams.find((t) => t.id === myMem?.team_id) ?? teams[0];
+  const myTeam = myMem ? teams.find((t) => t.id === myMem.team_id) ?? null : null;
   if (!myTeam) return null;
 
   const byId = new Map(all.map((p) => [p.id, p]));
