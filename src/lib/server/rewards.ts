@@ -192,12 +192,15 @@ export async function useItem(
   const me = all.find((p) => p.id === participantId);
   if (!me) throw unauthorized();
 
+  const myLeaderId = leaderOf(me);
+  const myTeamIds = teamMemberIds(all, me.id);
+
   const itemRow = must(
     await db()
       .from("player_items")
       .select("*")
       .eq("id", itemId)
-      .eq("owner_id", me.id)
+      .in("owner_id", myTeamIds)
       .is("used_at", null)
       .maybeSingle(),
     "load item",
@@ -205,8 +208,6 @@ export async function useItem(
   if (!itemRow) throw conflict("이미 사용했거나 없는 아이템이에요.");
 
   const def = ITEMS_CATALOG[itemRow.item_code];
-  const myLeaderId = leaderOf(me);
-  const myTeamIds = teamMemberIds(all, me.id);
 
   // 현재 내 비밀 마니또 조회
   const activeLinks = must(
@@ -242,8 +243,8 @@ export async function useItem(
     case "ANOINTING_SR": {
       const mins = randInt(10, 20);
       const until = new Date(Math.max(now, me.immune_until ? Date.parse(me.immune_until) : 0) + mins * 60_000).toISOString();
-      must(await db().from("participants").update({ immune_until: until }).eq("id", me.id), "anointing sr");
-      message = `🕊️ 기름부음 받기(상급) 발동! 앞으로 ${mins}분 동안 꼬리잡기 완전 면역!`;
+      must(await db().from("participants").update({ immune_until: until }).in("id", myTeamIds), "anointing sr");
+      message = `🕊️ 기름부음 받기(상급) 발동! 앞으로 ${mins}분 동안 우리 팀 꼬리잡기 완전 면역!`;
       break;
     }
 
@@ -379,15 +380,16 @@ export async function useItem(
     case "ANOINTING_R": {
       const mins = randInt(1, 8);
       const until = new Date(Math.max(now, me.immune_until ? Date.parse(me.immune_until) : 0) + mins * 60_000).toISOString();
-      must(await db().from("participants").update({ immune_until: until }).eq("id", me.id), "anointing r");
-      message = `🕊️ 작은 기름부음 발동! 앞으로 ${mins}분 동안 꼬리잡기 면역!`;
+      must(await db().from("participants").update({ immune_until: until }).in("id", myTeamIds), "anointing r");
+      message = `🕊️ 작은 기름부음 발동! 앞으로 ${mins}분 동안 우리 팀 꼬리잡기 면역!`;
       break;
     }
 
     case "GIDEON_300": {
-      const nextDelta = Math.max(-2, me.required_hints_delta - 1);
-      must(await db().from("participants").update({ required_hints_delta: nextDelta }).eq("id", me.id), "gideon 300");
-      message = `⚡ 기드온의 300용사! 내 꼬리잡기 필요 힌트 수가 1개 줄어들었어요!`;
+      const leader = all.find((p) => p.id === myLeaderId) ?? me;
+      const nextDelta = Math.max(-2, leader.required_hints_delta - 1);
+      must(await db().from("participants").update({ required_hints_delta: nextDelta }).eq("id", myLeaderId), "gideon 300");
+      message = `⚡ 기드온의 300용사! 우리 팀 꼬리잡기 필요 힌트 수가 1개 줄어들었어요!`;
       break;
     }
 
@@ -409,8 +411,8 @@ export async function useItem(
 
     case "PILLAR_OF_CLOUD": {
       const until = new Date(now + 10 * 60_000).toISOString();
-      must(await db().from("participants").update({ cloaked_until: until }).eq("id", me.id), "pillar of cloud");
-      message = "☁️ 구름기둥 발동! 10분간 내 힌트 보유 배지와 노출도가 가려집니다!";
+      must(await db().from("participants").update({ cloaked_until: until }).in("id", myTeamIds), "pillar of cloud");
+      message = "☁️ 구름기둥 발동! 10분간 우리 팀의 힌트 보유 배지와 노출도가 가려집니다!";
       break;
     }
 
@@ -443,17 +445,17 @@ export async function useItem(
             fail_count: 0,
             extra_cooldown_penalty_min: 0,
           })
-          .eq("id", me.id),
+          .in("id", myTeamIds),
         "david sling",
       );
-      message = "🪨 다윗의 물맷돌! 꼬리잡기 쿨타임과 누적 오답 페널티가 완전히 초기화되었습니다!";
+      message = "🪨 다윗의 물맷돌! 우리 팀 꼬리잡기 쿨타임과 누적 오답 페널티가 완전히 초기화되었습니다!";
       break;
     }
 
     case "PILLAR_OF_FIRE": {
       const until = new Date(now + 10 * 60_000).toISOString();
-      must(await db().from("participants").update({ radar_detect_until: until }).eq("id", me.id), "pillar of fire");
-      message = "🔥 불기둥 발동! 10분간 내 비밀 마니또의 기름부음(면역) 여부를 감지합니다!";
+      must(await db().from("participants").update({ radar_detect_until: until }).in("id", myTeamIds), "pillar of fire");
+      message = "🔥 불기둥 발동! 10분간 우리 팀이 추격 중인 비밀 마니또의 면역 여부를 감지합니다!";
       break;
     }
 
@@ -545,8 +547,8 @@ export async function useItem(
     }
 
     case "MUSTARD_SHIELD": {
-      must(await db().from("participants").update({ hide_fail_alert_once: true }).eq("id", me.id), "mustard shield");
-      message = "🛡️ 겨자씨 방패 장착! 다음 1회 꼬리잡기 실패 시 내 마니또에게 알림이 가지 않습니다!";
+      must(await db().from("participants").update({ hide_fail_alert_once: true }).eq("id", myLeaderId), "mustard shield");
+      message = "🛡️ 겨자씨 방패 장착! 다음 1회 우리 팀 꼬리잡기 실패 시 상대에게 알림이 가지 않습니다!";
       break;
     }
 
@@ -556,7 +558,7 @@ export async function useItem(
           .from("hint_cards")
           .select("*")
           .eq("id", opts.returnCardId!)
-          .eq("owner_id", me.id)
+          .in("owner_id", myTeamIds)
           .maybeSingle(),
         "salt light card",
       ) as HintCardRow | null;

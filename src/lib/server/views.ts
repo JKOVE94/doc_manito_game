@@ -40,6 +40,9 @@ export async function buildParticipantState(participantId: string): Promise<Part
   const me = all.find((p) => p.id === participantId);
   if (!me) throw unauthorized();
 
+  const myLeaderId = leaderOf(me);
+  const myTeamIds = teamMemberIds(all, me.id);
+
   const awayMap = await listAwayPeriods(session.id);
   const isAway = awaySince(awayMap.get(me.id)) !== null;
 
@@ -64,7 +67,7 @@ export async function buildParticipantState(participantId: string): Promise<Part
     db().from("manito_links").select("*").eq("session_id", session.id).order("position", { ascending: true }),
     db().from("hint_cards").select("*").eq("session_id", session.id),
     db().from("pending_rewards").select("*").eq("participant_id", me.id).is("claimed_at", null).order("created_at", { ascending: true }),
-    db().from("player_items").select("*").eq("owner_id", me.id).is("used_at", null).order("created_at", { ascending: true }),
+    db().from("player_items").select("*").in("owner_id", myTeamIds).is("used_at", null).order("created_at", { ascending: true }),
     db().from("player_items").select("item_code").eq("session_id", session.id),
     db().from("trade_offers").select("*").eq("session_id", session.id).eq("status", "PENDING").or(`from_id.eq.${me.id},to_id.eq.${me.id}`),
     db().from("direct_messages").select("*").eq("session_id", session.id).or(`from_id.eq.${me.id},to_id.eq.${me.id}`).order("created_at", { ascending: false }).limit(60),
@@ -116,8 +119,6 @@ export async function buildParticipantState(participantId: string): Promise<Part
 
   const now = Date.now();
   const byId = new Map(all.map((p) => [p.id, p]));
-  const myLeaderId = leaderOf(me);
-  const myTeamIds = teamMemberIds(all, me.id);
   const activeLinks = allLinks.filter((l) => l.status === "ACTIVE");
 
   // 내 타깃 (내가 섬기는 친구 — 꼬리잡기 후에도 최초 배정 대상 절대 불변!) & 내 비밀 마니또 (꼬리잡기 활성 링크 기준)
@@ -364,9 +365,10 @@ export async function buildParticipantState(participantId: string): Promise<Part
   const myManitoImmuneDetected =
     radarDetectActive && myManito ? !!myManito.immune_until && Date.parse(myManito.immune_until) > now : null;
 
+  const leaderRow = byId.get(myLeaderId) ?? me;
   const requiredHintsToCapture = Math.max(
     1,
-    Math.min(CAPTURE_MAX_REQUIRED_HINTS, CAPTURE_REQUIRED_HINTS + (myTeamIds.length - 1)) + me.required_hints_delta,
+    Math.min(CAPTURE_MAX_REQUIRED_HINTS, CAPTURE_REQUIRED_HINTS + (myTeamIds.length - 1)) + leaderRow.required_hints_delta,
   );
   const canCapture = radar.some((r) => !r.isTeamMate && r.myHintsAboutCount >= requiredHintsToCapture);
   const lastAiTs = myAi[0]?.created_at ? Date.parse(myAi[0].created_at) : 0;

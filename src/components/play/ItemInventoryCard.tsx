@@ -52,7 +52,7 @@ export function ItemInventoryCard({
   return (
     <>
       <FoldableCard
-        title="🎒 성경 테마 아이템"
+        title={state.me.teamMembers.length > 1 ? "🎒 성경 테마 아이템 (팀 공유)" : "🎒 성경 테마 아이템"}
         badge={<Badge tone={state.items.length > 0 ? "brand" : "neutral"}>{state.items.length}개</Badge>}
         actions={
           <button
