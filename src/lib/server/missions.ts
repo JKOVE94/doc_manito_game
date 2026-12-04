@@ -18,6 +18,7 @@ import {
   leaderOf,
   listParticipants,
   notify,
+  originalTargetIdOf,
   randInt,
   shuffle,
   type GeneralQuizRow,
@@ -260,12 +261,12 @@ export async function submitPhotoMission(participantId: string, missionId: strin
   }
 
   if (def.requiresTarget) {
-    const activeLinks = must(
-      await db().from("manito_links").select("*").eq("session_id", session.id).eq("status", "ACTIVE"),
+    const allLinks = must(
+      await db().from("manito_links").select("*").eq("session_id", session.id),
       "load links for photo",
     ) as ManitoLinkRow[];
-    const giveLink = activeLinks.find((l) => l.giver_id === me.id || l.giver_id === leaderOf(me));
-    const target = giveLink ? all.find((p) => p.id === giveLink.receiver_id) : null;
+    const targetId = originalTargetIdOf(allLinks, me.id);
+    const target = targetId ? all.find((p) => p.id === targetId) : null;
     if (target?.selfie_path) {
       const targetImg = await downloadPhotoBase64(target.selfie_path);
       if (targetImg) images.push({ label: "기준 인물 B (섬기는 대상)", mimeType: targetImg.mimeType, data: targetImg.data });

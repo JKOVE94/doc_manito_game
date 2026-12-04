@@ -20,6 +20,7 @@ import {
   leaderOf,
   listParticipants,
   notify,
+  originalTargetIdOf,
   shuffle,
   teamMemberIds,
   type ManitoLinkRow,
@@ -445,12 +446,6 @@ export async function attemptCapture(participantId: string, guessedId: string, p
         }),
         "insert relinked manito",
       );
-      await notify(
-        session.id,
-        prevLink.giver_id,
-        "TARGET_CHANGED",
-        "🔄 기존에 섬기던 대상이 한 팀으로 합류하여, 이제 새로운 대상을 섬기게 됩니다! 홈 화면을 확인하세요.",
-      );
     }
   } else {
     gameFinished = true;
@@ -679,12 +674,6 @@ export async function completeCaptureWithPhoto(participantId: string, missionId:
         }),
         "insert relinked manito",
       );
-      await notify(
-        session.id,
-        prevLink.giver_id,
-        "TARGET_CHANGED",
-        "🔄 기존에 섬기던 대상이 한 팀으로 합류하여, 이제 새로운 대상을 섬기게 됩니다! 홈 화면을 확인하세요.",
-      );
     }
   } else {
     gameFinished = true;
@@ -741,10 +730,11 @@ export async function sendManitoNote(
   if (!me) throw unauthorized();
 
   const myLeaderId = leaderOf(me);
-  const activeLinks = must(
-    await db().from("manito_links").select("*").eq("session_id", session.id).eq("status", "ACTIVE"),
+  const allLinks = must(
+    await db().from("manito_links").select("*").eq("session_id", session.id),
     "load links for note",
   ) as ManitoLinkRow[];
+  const activeLinks = allLinks.filter((l) => l.status === "ACTIVE");
 
   if (direction === "TO_MANITO") {
     const recvLink = activeLinks.find((l) => l.receiver_id === myLeaderId);
@@ -761,8 +751,8 @@ export async function sendManitoNote(
     };
   }
 
-  const giveLink = activeLinks.find((l) => l.giver_id === me.id || l.giver_id === myLeaderId);
-  const target = giveLink ? all.find((p) => p.id === giveLink.receiver_id) : null;
+  const targetId = originalTargetIdOf(allLinks, me.id);
+  const target = targetId ? all.find((p) => p.id === targetId) : null;
   if (!target) throw conflict("현재 섬기는 대상이 없어요.");
 
   const sentRows = must(

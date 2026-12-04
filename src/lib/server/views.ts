@@ -17,6 +17,7 @@ import {
   getSession,
   leaderOf,
   listParticipants,
+  originalTargetIdOf,
   teamMemberIds,
   type AiQuestionRow,
   type DirectMessageRow,
@@ -119,10 +120,10 @@ export async function buildParticipantState(participantId: string): Promise<Part
   const myTeamIds = teamMemberIds(all, me.id);
   const activeLinks = allLinks.filter((l) => l.status === "ACTIVE");
 
-  // 내 타깃 (내가 섬기는 대상) & 내 비밀 마니또 (나를 섬기는 대상 — 실명 절대 미노출!)
-  const giveLink = activeLinks.find((l) => l.giver_id === me.id || l.giver_id === myLeaderId);
+  // 내 타깃 (내가 섬기는 친구 — 꼬리잡기 후에도 최초 배정 대상 절대 불변!) & 내 비밀 마니또 (꼬리잡기 활성 링크 기준)
+  const myTargetId = originalTargetIdOf(allLinks, me.id);
   const recvLink = activeLinks.find((l) => l.receiver_id === myLeaderId);
-  const myTarget = giveLink ? byId.get(giveLink.receiver_id) ?? null : null;
+  const myTarget = myTargetId ? byId.get(myTargetId) ?? null : null;
   const myManito = recvLink ? byId.get(recvLink.giver_id) ?? null : null;
 
   // 카드 표기: 본인(내 정보) 외 모든 참가자는 실명 표기 (내 마니또 여부 미표기)

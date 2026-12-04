@@ -56,6 +56,15 @@ export interface ManitoLinkRow {
   giver_id: string;
   receiver_id: string;
   status: "ACTIVE" | "CAPTURED" | "REASSIGNED";
+  created_at: string;
+}
+
+/** 게임 시작 시 최초로 배정받은 '내가 섬기는 친구(마니또 대상)' ID — 꼬리잡기 후에도 절대 불변 */
+export function originalTargetIdOf(allLinks: ManitoLinkRow[], participantId: string): string | null {
+  const mine = allLinks.filter((l) => l.giver_id === participantId);
+  if (mine.length === 0) return null;
+  mine.sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  return mine[0]!.receiver_id;
 }
 
 export interface HintCardRow {
