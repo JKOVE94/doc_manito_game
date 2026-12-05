@@ -1,4 +1,5 @@
 import "server-only";
+import { DM_VOTE_DURATION_SEC } from "@/lib/config";
 import { buildSingleCycle } from "@/lib/game/cycle";
 import type { DangerousManitoView, DmPhase } from "@/lib/types";
 import { badRequest, conflict, unauthorized } from "../http";
@@ -232,7 +233,7 @@ export async function accuseDmPlayer(accuserId: string, accusedId: string, kind:
     throw conflict("다른 참가자가 방금 먼저 고발했어요!");
   }
 
-  const voteEndsAt = new Date(Date.now() + 10_000).toISOString();
+  const voteEndsAt = new Date(Date.now() + DM_VOTE_DURATION_SEC * 1000).toISOString();
   const vote = mustOne(
     await db()
       .from("dm_votes")
@@ -286,7 +287,7 @@ export async function voteDm(voterId: string, approve: boolean) {
   await bump(session.id);
 }
 
-/** 10초 만료 시 클라이언트/스케줄러가 호출하는 판정 트리거 */
+/** 투표 제한시간 만료 시 클라이언트/스케줄러가 호출하는 판정 트리거 */
 export async function resolveDmVoteIfExpired(sessionId?: string) {
   const session = sessionId ? { id: sessionId } : await getSession();
   const round = await latestDmRound(session.id);

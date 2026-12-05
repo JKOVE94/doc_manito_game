@@ -470,6 +470,9 @@ export const JOSEPH_PHASE_SEC = {
   RESULT: 35,
 } as const;
 
+/** 미니게임 1(위험한 마니또) 고발 투표 제한시간(초) — 과반 달성 시 즉시 종료 */
+export const DM_VOTE_DURATION_SEC = 30;
+
 export const JOSEPH_SHOP_COSTS = { 1: 100, 2: 250, 3: 500 } as const;
 
 export interface JosephRoundScenario {
